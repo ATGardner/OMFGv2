@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {describe, it} from 'node:test';
+import type {Histogram} from '@prometheus-io/client';
 import express from 'express';
-import type {Histogram} from 'prom-client';
 import {
   metricsMiddleware,
   observeTileDownload,
