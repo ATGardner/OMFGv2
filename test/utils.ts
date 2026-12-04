@@ -13,6 +13,21 @@ import Tile from '../src/utils/Tile.ts';
 
 describe('Utils', () => {
   /*
+   * The Number.prototype methods geodesy adds must stay out of `for…in`, or the
+   * metrics library mistakes them for labels when it is handed a bare number.
+   */
+  it('leaves no enumerable properties on Number.prototype', () => {
+    const keys: string[] = [];
+    for (const key in Object(1)) keys.push(key);
+    assert.deepEqual(keys, []);
+    const descriptor = Object.getOwnPropertyDescriptor(
+      Number.prototype,
+      'toRadians',
+    );
+    assert.equal(typeof descriptor?.value, 'function');
+  });
+
+  /*
    * `extractCoordinates` is a generator with a defined traversal order, so
    * these assert the exact sequence. chai's `deep.members`, which they used
    * before, ignored order and so would not have caught a reordering.
