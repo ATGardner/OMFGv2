@@ -23,6 +23,22 @@ import DownloadError from './DownloadError.ts';
 import {getLogger} from './logging.ts';
 import Tile from './Tile.ts';
 
+/*
+ * The geodesy package assigns `toRadians` and `toDegrees` straight onto
+ * Number.prototype, which leaves them enumerable — so a `for…in` over any
+ * number walks them.
+ * @prometheus-io/client's Summary.observe(value) does exactly that (it
+ * validates the bare value as if it were a labels object), and the default
+ * event-loop-utilization metric calls it on a 100ms timer, throwing
+ * `Added label "toRadians" is not included in initial labelset` at whatever
+ * happens to be running. Keep the methods, just hide them from enumeration.
+ */
+for (const name of ['toRadians', 'toDegrees'] as const) {
+  if (Object.hasOwn(Number.prototype, name)) {
+    Object.defineProperty(Number.prototype, name, {enumerable: false});
+  }
+}
+
 const logger = getLogger('utils/index.ts');
 const queue = new PQueue({concurrency: 10});
 
