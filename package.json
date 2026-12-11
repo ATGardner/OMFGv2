@@ -50,7 +50,7 @@
     "p-queue": "10.0.0",
     "png-js": "3.0.0",
     "winston": "3.19.0",
-    "yargs": "18.2.0"
+    "yargs": "18.2.1"
   },
   "allowScripts": {
     "unrs-resolver@1.12.2": true
