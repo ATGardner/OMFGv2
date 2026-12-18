@@ -25,16 +25,16 @@
     "@types/jpeg-js": "0.3.7",
     "@types/node": "26.6.12",
     "@types/yargs": "17.0.35",
-    "@typescript-eslint/eslint-plugin": "8.75.0",
+    "@typescript-eslint/eslint-plugin": "8.76.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
-    "eslint-plugin-import-x": "4.20.1",
+    "eslint-plugin-import-x": "4.20.2",
     "eslint-plugin-prettier": "5.5.7",
     "globals": "17.15.0",
     "prettier": "3.10.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "8.75.0"
+    "typescript-eslint": "8.76.0"
   },
   "dependencies": {
     "@prometheus-io/client": "0.16.1",
