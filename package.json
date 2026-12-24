@@ -48,7 +48,7 @@
     "moment": "2.31.0",
     "osm2geojson-lite": "3.0.0",
     "p-queue": "10.0.0",
-    "png-js": "3.0.0",
+    "png-js": "3.2.0",
     "winston": "3.19.0",
     "yargs": "18.2.1"
   },
