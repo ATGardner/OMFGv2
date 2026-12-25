@@ -1,0 +1,188 @@
+# OMFG
+
+Downloads the map tiles around a hiking or cycling route and packs them into one file, so that the map works on your phone without a connection.
+
+The route comes from a file (GPX, KML, KMZ, TCX or GeoJSON) or from an [OpenStreetMap relation](https://wiki.openstreetmap.org/wiki/Relation:route). The map covers about 3 km around it, at every zoom level you ask for, and is written for one or both of:
+
+- **MBTiles**, for OruxMaps and other apps that read `.mbtiles`
+- **BCNav**, for BackCountry Navigator
+
+You can run it from the command line or as a server with an HTTP API.
+
+## Before you download
+
+The tiles belong to the providers listed under [Tile sources](#tile-sources), and each has its own terms. Check that the one you use allows downloading for offline use. In particular, `tile.openstreetmap.org`, which the `OpenStreetMap` source uses, [does not](https://operations.osmfoundation.org/policies/tiles/) and may block you.
+
+## Install
+
+You need [Node.js](https://nodejs.org/) 26. There is no build step.
+
+```sh
+git clone https://github.com/ATGardner/OMFGv2.git
+cd OMFGv2
+npm ci --omit=dev
+```
+
+## Command line
+
+For a route file:
+
+```sh
+node cli.ts -i track.gpx --sourceName "Israel Hiking Map, en" --maxZoom 14
+```
+
+For an OpenStreetMap relation:
+
+```sh
+node cli.ts -r 282071 --sourceName "Israel Hiking Map, en"
+```
+
+It prints the names of the files it wrote, which are in `output/` unless you set `--outputFile`.
+
+| Option | Default | |
+| --- | --- | --- |
+| `--inputFiles`, `-i` | | One or more route files, merged into one map |
+| `--relationId`, `-r` | | An OpenStreetMap relation, instead of files |
+| `--routeAttribution`, `--ra` | | Who to credit for the route files |
+| `--sourceType`, `--st` | `WMTS` | Where tiles come from: `WMTS`, `MB` or `FS`. See [Tile sources](#tile-sources) |
+| `--sourceName`, `--sn` | | Name of the tile source, for `WMTS` |
+| `--sourceFile`, `--sf` | | Path of the tile source, for `MB` and `FS` |
+| `--minZoom`, `--min` | `10` | 0 to 20 |
+| `--maxZoom`, `--max` | `15` | 0 to 20. Each level needs about four times as many tiles as the one before |
+| `--outputType`, `--ot` | `Both` | `MBTiles`, `BCNav` or `Both` |
+| `--outputFile`, `--of` | | Path of the output, without an extension |
+| `--config` | | A JSON file with any of these options |
+
+Downloaded tiles are cached in `cache/`, so running the same route again is quick. Nothing deletes them.
+
+## HTTP API
+
+```sh
+npm start
+```
+
+The server listens on port 3000 and runs one job at a time.
+
+### Start a job
+
+`POST /downloadTiles` takes the options above, either as JSON:
+
+```sh
+curl http://localhost:3000/downloadTiles \
+  -H 'Content-Type: application/json' \
+  -d '{"relationId": 282071, "sourceName": "Israel Hiking Map, en"}'
+```
+
+or as a form with one or more route files:
+
+```sh
+curl http://localhost:3000/downloadTiles \
+  -F file=@track.gpx \
+  -F sourceName="Israel Hiking Map, en" \
+  -F maxZoom=14
+```
+
+The answer is `202` with the job's id: `{"id": "e54a2184..."}`. Otherwise:
+
+| Status | Reason |
+| --- | --- |
+| `400` | An option or a file is wrong, and the answer says which |
+| `413` | The upload is larger than 25 MB |
+| `429` | Another job is running |
+
+Some things differ from the command line:
+
+- `inputFiles`, `sourceFile`, and the `MB` and `FS` source types are refused, because they name files on the server.
+- `outputFile` is a plain name and not a path.
+- An upload can have up to 10 files.
+- A job that needs more than `MAX_TILES` tiles fails before it downloads any.
+
+### Follow a job
+
+`GET /queue/:id` answers with:
+
+| Field | |
+| --- | --- |
+| `status` | `Pending`, `Done` or `Failed` |
+| `result` | While pending, the estimated milliseconds left. Then the names of the files, or why the job failed |
+| `tiles` | Once done, `total` and `failed`. A map with some tiles missing still counts as done |
+| `downloads` | Once done, the paths to download the files from |
+
+### Download the map
+
+`GET /output/:id/:file`, with a path from `downloads`. Files are deleted after 24 hours, unless `OUTPUT_TTL_HOURS` says otherwise.
+
+If the server stops in the middle of a job, it starts that job again the next time it runs.
+
+### Health and metrics
+
+- `GET /healthz` answers as long as the server is running.
+- `GET /readyz` fails while the server is shutting down, or if it can't write to `cache/` or `output/`.
+- Prometheus metrics are on a port of their own, at `http://localhost:9091/metrics`.
+
+There is no authentication, so don't expose the API to the internet as it is.
+
+## Environment variables
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PORT` | `3000` | Port of the API |
+| `MAX_TILES` | `100000` | How many tiles one API job may need |
+| `OUTPUT_TTL_HOURS` | `24` | How long a finished job and its files are kept |
+| `LOG_LEVEL` | `verbose` | `error`, `warn`, `info` or `verbose` |
+| `METRICS_ENABLED` | `true` | `false` turns the metrics port off |
+| `METRICS_PORT` | `9091` | Port of the metrics |
+
+## Tile sources
+
+For the default `WMTS` source type, `sourceName` is one of:
+
+| Name | Zoom levels |
+| --- | --- |
+| `OpenStreetMap` | 0-19 |
+| `OpenTopoMap` | 1-15 |
+| `Israel Hiking Map, he` | 7-16 |
+| `Israel Hiking Map, en` | 7-16 |
+| `CalTopo FSTopo (2016)` | 0-16 |
+| `Calopo USGS 7.5'` | 0-16 |
+| `CalTopo MapBuilder Topo` | 5-16 |
+| `USA Topo Maps` | 0-15 |
+| `NZ Topo50` | 0-20 |
+| `NZ Topo250` | 0-20 |
+| `freizeitkarte` | 0-20 |
+
+They are defined in [`sources.json`](src/tileSources/sources.json), with the attribution that goes into the map. Zoom levels outside a source's range are not checked, and their tiles will be missing.
+
+On the command line you can also use tiles you already have, through `sourceFile`: an `.mbtiles` file with `MB`, or a folder of `{zoom}/{x}/{y}.png` files with `FS`.
+
+## Docker
+
+```sh
+docker run -p 3000:3000 \
+  -v omfg-cache:/service/cache \
+  -v omfg-output:/service/output \
+  ghcr.io/atgardner/omfgv2:latest
+```
+
+The volumes keep the tile cache, and the finished maps and job list, when the container is replaced. The image runs as user and group 10001, which must be able to write to both.
+
+## Kubernetes
+
+```sh
+helm install omfg oci://ghcr.io/atgardner/charts/omfgv2 \
+  --set persistence.cache.enabled=true \
+  --set persistence.output.enabled=true
+```
+
+Without `persistence`, the cache and the maps are lost with the pod. The other settings, such as an Ingress or HTTPRoute, metrics and the Grafana dashboard, are described in [`values.yaml`](charts/omfgv2/values.yaml). An ingress controller may have an upload limit below the app's 25 MB.
+
+## Development
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run lint
+```
+
+`npm run lint` also fixes what it can. Pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/), because release-please writes the [changelog](CHANGELOG.md) and picks the next version from them. Its release pull request is merged automatically every Tuesday, and merging it by hand releases sooner.
