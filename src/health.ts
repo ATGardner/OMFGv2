@@ -98,9 +98,9 @@ export function createHealthRouter({
 
   /*
    * Readiness answers whether this pod should be sent traffic. Deliberately
-   * not tied to whether a download is running: DownloadManager takes one job
-   * at a time and refuses a second, but `/queue/:id` polling has to keep
-   * working for the whole length of that job, and going unready would pull the
+   * not tied to whether a download is running: DownloadManager
+   * refuses new jobs when it has enough, but `/queue/:id` polling has to keep
+   * working for the whole length of the others, and going unready would pull the
    * only replica out of the Service and break exactly the client waiting on
    * it. Saturation is what `omfg_download_jobs_active` is for.
    */

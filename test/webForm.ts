@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
-import {describeTimeLeft, pollDelay} from '../public/progress.js';
+import {
+  describePosition,
+  describeTimeLeft,
+  pollDelay,
+} from '../public/progress.js';
 
 const MINUTE = 60_000;
 
@@ -15,6 +19,11 @@ describe('Web form', () => {
   it('should poll often when there is no time to go by', () => {
     assert.equal(pollDelay(null), 2000);
     assert.equal(pollDelay(0), 2000);
+  });
+
+  it('should describe the place in line', () => {
+    assert.equal(describePosition(1), 'It is next in line.');
+    assert.equal(describePosition(4), 'It is number 4 in line.');
   });
 
   it('should describe the time left', () => {

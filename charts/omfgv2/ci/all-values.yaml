@@ -32,6 +32,8 @@ logLevel: info
 
 outputTtlHours: 6
 maxTiles: 5000000
+maxRunningJobs: 5
+maxWaitingJobs: 0
 
 sources:
   - Name: Example

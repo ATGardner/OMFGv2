@@ -1,20 +1,33 @@
 import moment from 'moment';
-import type {SourceDescriptor, TileSource} from '../types.ts';
-import {addDownload, buildTileUrl} from '../utils/index.ts';
+import type {SourceDescriptor} from '../types.ts';
+import {buildTileUrl, type downloadTile} from '../utils/index.ts';
 import type Tile from '../utils/Tile.ts';
 import Cache, {type CachedTile} from './cache.ts';
 
-export default class WMTSSource implements TileSource {
+/*
+ * A tile checked within the last day is served from the cache untouched.
+ */
+export function getFresh(cached?: CachedTile): Uint8Array | undefined {
+  return cached && moment().subtract(1, 'day').isBefore(cached.lastCheck)
+    ? cached.data
+    : undefined;
+}
+
+export type Download = typeof downloadTile;
+
+/*
+ * One tile server and its cache. Shared by all the jobs that use it, which
+ * reach it through `TilesManager`.
+ */
+export default class WMTSSource {
   /*
    * Copied field by field rather than `Object.assign(this, sourceDescriptor)`,
    * which spreads whatever sources.json happens to hold onto an object no type
-   * can describe. These four are the ones anything reads.
+   * can describe. These are the ones anything reads.
    */
   readonly Name: string;
 
   readonly Address: string;
-
-  readonly attribution: string;
 
   readonly quality?: number;
 
@@ -23,17 +36,16 @@ export default class WMTSSource implements TileSource {
   constructor(sourceDescriptor: SourceDescriptor) {
     this.Name = sourceDescriptor.Name;
     this.Address = sourceDescriptor.Address;
-    this.attribution = sourceDescriptor.attribution;
     this.quality = sourceDescriptor.quality;
     this.cache = new Cache(this.Name);
-  }
-
-  get id(): string {
-    return `WMTS_${this.Name}`;
-  }
-
-  init(): void {
     this.cache.init();
+  }
+
+  /*
+   * The tile from the cache, if it was checked within the last day.
+   */
+  findFresh(tile: Tile): Uint8Array | undefined {
+    return getFresh(this.cache.getTile(tile));
   }
 
   updateCache(
@@ -49,20 +61,17 @@ export default class WMTSSource implements TileSource {
     }
   }
 
-  /*
-   * Still async, and for the reason that matters: the download. The cache
-   * lookups around it are synchronous.
-   */
-  async getTileData(tile: Tile): Promise<Uint8Array | undefined> {
-    const {
-      data: cachedData,
-      lastCheck,
-      etag,
-    }: Partial<CachedTile> = this.cache.getTile(tile) ?? {};
-    // A tile checked within the last day is served from the cache untouched.
-    if (lastCheck && moment().subtract(1, 'day').isBefore(lastCheck)) {
-      return cachedData;
+  async getTileData(
+    tile: Tile,
+    download: Download,
+  ): Promise<Uint8Array | undefined> {
+    const cached = this.cache.getTile(tile);
+    const fresh = getFresh(cached);
+    if (fresh) {
+      return fresh;
     }
+
+    const {data: cachedData, etag} = cached ?? {};
 
     try {
       const address = buildTileUrl(this.Address, tile);
@@ -70,7 +79,7 @@ export default class WMTSSource implements TileSource {
         data,
         lastCheck: newLastCheck,
         etag: newEtag,
-      } = await addDownload(address, `${this.Name} ${tile.toString()}`, etag);
+      } = await download(address, `${this.Name} ${tile.toString()}`, etag);
       this.updateCache(tile, data, newLastCheck, newEtag);
       return data ?? cachedData;
     } catch (error) {

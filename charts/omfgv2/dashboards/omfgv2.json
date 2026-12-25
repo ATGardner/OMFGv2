@@ -94,8 +94,8 @@
     {
       "id": 10,
       "type": "stat",
-      "title": "Active job",
-      "description": "0 or 1, never more: DownloadManager runs one job at a time and refuses a second outright. This is a saturation signal rather than a queue depth — read it next to the rejection count on its right.",
+      "title": "Active and waiting jobs",
+      "description": "`active` stops at MAX_RUNNING_JOBS, and `waiting` is what is in line behind it. When both are at their limits, the next request is refused — read it next to the rejection count on its right.",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "gridPos": {"h": 4, "w": 4, "x": 0, "y": 1},
       "fieldConfig": {
@@ -124,6 +124,14 @@
           "legendFormat": "active",
           "range": true,
           "refId": "A"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "editorMode": "code",
+          "expr": "sum(omfg_download_jobs_waiting{job=~\"$job\", instance=~\"$instance\"})",
+          "legendFormat": "waiting",
+          "range": true,
+          "refId": "B"
         }
       ]
     },
@@ -214,7 +222,7 @@
       "id": 13,
       "type": "stat",
       "title": "Requests rejected",
-      "description": "Download requests turned away because a job was already running. Non-zero here is the one-job limit actually costing someone a download, which is invisible from every other panel.",
+      "description": "Download requests turned away because too many jobs were waiting. Non-zero here is the limits actually costing someone a download, which is invisible from every other panel.",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "gridPos": {"h": 4, "w": 4, "x": 12, "y": 1},
       "fieldConfig": {
@@ -789,7 +797,7 @@
       "id": 25,
       "type": "timeseries",
       "title": "Tile queue depth",
-      "description": "Both halves of the p-queue: `running` is what is in flight, capped by the queue's concurrency, and `waiting` is what sits behind it. Running pinned at its cap with waiting climbing is the queue saturated — the download is upstream-bound, not idle.",
+      "description": "What all jobs have together: `running` is what is in flight, capped at 10, and `waiting` is what sits behind it. Running pinned at its cap with waiting climbing is the queue saturated — the download is upstream-bound, not idle.",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "gridPos": {"h": 8, "w": 8, "x": 16, "y": 22},
       "fieldConfig": {

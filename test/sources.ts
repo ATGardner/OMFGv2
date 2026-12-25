@@ -7,8 +7,9 @@ import {PassThrough} from 'node:stream';
 import {after, describe, it} from 'node:test';
 import {transports} from 'winston';
 import {loadSources, parseSources} from '../src/tileSources/sources.ts';
-import {addDownload} from '../src/utils/index.ts';
+import TilesManager from '../src/tileSources/tilesManager.ts';
 import {getLogger} from '../src/utils/logging.ts';
+import Tile from '../src/utils/Tile.ts';
 
 const captured = new PassThrough();
 const transport = new transports.Stream({stream: captured});
@@ -123,8 +124,8 @@ describe('loadSources', () => {
   });
 });
 
-describe('addDownload', () => {
-  it('keeps the address out of the log when a download fails', async () => {
+describe('A failed download', () => {
+  it('keeps the address out of the log', async () => {
     const server = createServer((req, res) => {
       res.writeHead(403).end();
     });
@@ -132,11 +133,20 @@ describe('addDownload', () => {
       server.listen(0, resolve);
     });
     const {port} = server.address() as {port: number};
+    const cwd = process.cwd();
+    // Where the cache goes
+    process.chdir(dir);
+    const tileSource = new TilesManager().getSource({
+      ...source,
+      Name: 'Test',
+      Address: `http://127.0.0.1:${port}/key=secret/{z}/{x}/{y}`,
+    });
     try {
-      await assert.rejects(
-        addDownload(`http://127.0.0.1:${port}/key=secret/1`, 'Test 2-3-1'),
-      );
+      tileSource.init();
+      await assert.rejects(tileSource.getTileData(new Tile(2, 3, 1)));
     } finally {
+      tileSource.close();
+      process.chdir(cwd);
       server.close();
     }
 

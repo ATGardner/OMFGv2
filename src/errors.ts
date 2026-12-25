@@ -29,7 +29,7 @@ export class BadRequestError extends Error {
 }
 
 /*
- * Not a fault: only one job runs at a time, and this one has to wait for it.
+ * Not a fault: as many jobs are running and waiting as the server allows.
  */
 export class QueueFullError extends Error {
   name = 'QueueFullError';

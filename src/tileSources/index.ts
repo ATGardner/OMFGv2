@@ -1,10 +1,9 @@
 import {BadRequestError} from '../errors.ts';
 import type {SourceDescriptor, TileSource} from '../types.ts';
 import FSSource from './fsSource.ts';
-import JPEGSource from './jpegSource.ts';
 import MBSource from './mbSource.ts';
 import {loadSources} from './sources.ts';
-import WMTSSource from './wmtsSource.ts';
+import type TilesManager from './tilesManager.ts';
 
 // Loaded at startup, so that a list with a mistake in it stops the server.
 const sources = loadSources();
@@ -68,6 +67,7 @@ export function getTileSource(
   source: string,
   minZoom: number,
   maxZoom: number,
+  tilesManager: TilesManager,
 ): TileSource | undefined {
   switch (sourceType) {
     case 'MB':
@@ -77,9 +77,7 @@ export function getTileSource(
     case 'WMTS': {
       const sourceDescriptor = findSource(sources, source);
       checkZoom(sourceDescriptor, minZoom, maxZoom);
-      return sourceDescriptor.compress
-        ? new JPEGSource(sourceDescriptor)
-        : new WMTSSource(sourceDescriptor);
+      return tilesManager.getSource(sourceDescriptor);
     }
 
     default:

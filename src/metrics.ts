@@ -56,7 +56,7 @@ const tileDownloadBytes = new Counter({
 });
 
 /*
- * `addDownload` backs off and retries a connection reset or a 503 up to 15
+ * `TilesManager` backs off and retries a connection reset or a 503 up to 15
  * times, doubling the wait to a minute. That is invisible from the outside —
  * the tile still succeeds — so without this counter a tile server rate
  * limiting us looks like nothing more than a slow job.
@@ -68,8 +68,8 @@ const tileDownloadRetries = new Counter({
 });
 
 /*
- * Structural rather than `PQueue`, so this module needs no p-queue import for
- * a type it only reads two numbers off.
+ * Structural, so this module does not import `TilesManager` for a type it only
+ * reads two numbers off.
  */
 interface QueueDepth {
   readonly size: number;
@@ -85,7 +85,7 @@ interface QueueDepth {
 let tileQueue: QueueDepth = {size: 0, pending: 0};
 
 /*
- * Both halves of the p-queue: `pending` is the ten in flight, `size` is what
+ * Both halves of what `TilesManager` has: `pending` is the ten in flight, `size` is what
  * waits behind them. Sampled in a `collect` callback rather than kept up to
  * date with inc/dec around every download, because the queue already tracks
  * both and a scrape is the only reader.
@@ -149,9 +149,8 @@ const jobTilesProcessed = new Counter({
 });
 
 /*
- * DownloadManager runs one job at a time and rejects a second outright, so
- * this is 0 or 1 — a saturation signal, not a queue depth. Paired with the
- * rejection counter it says whether the single-job limit is costing anyone
+ * Never more than MAX_RUNNING_JOBS. Paired with the jobs that are waiting and
+ * the rejection counter, it says whether the limits are costing anyone
  * anything.
  */
 const jobsActive = new Gauge({
@@ -160,9 +159,15 @@ const jobsActive = new Gauge({
   registers: [registry],
 });
 
+const jobsWaiting = new Gauge({
+  name: 'omfg_download_jobs_waiting',
+  help: 'Download jobs waiting for another job to end',
+  registers: [registry],
+});
+
 const jobsRejected = new Counter({
   name: 'omfg_download_jobs_rejected_total',
-  help: 'Download requests refused because a job was already running',
+  help: 'Download requests refused because too many jobs were waiting',
   registers: [registry],
 });
 
@@ -254,6 +259,10 @@ export function observeTileProcessed(
   outcome: 'packaged' | 'fetched' | 'failed',
 ): void {
   jobTilesProcessed.inc({outcome});
+}
+
+export function observeJobsWaiting(count: number): void {
+  jobsWaiting.set(count);
 }
 
 export function observeJobRejected(): void {

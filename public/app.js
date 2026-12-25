@@ -1,8 +1,9 @@
-import {describeTimeLeft, pollDelay} from './progress.js';
+import {describePosition, describeTimeLeft, pollDelay} from './progress.js';
 
 const DEFAULT_MIN_ZOOM = 10;
 const DEFAULT_MAX_ZOOM = 15;
 const RETRY_DELAY = 10_000;
+const WAITING_DELAY = 5000;
 
 const $ = (id) => document.getElementById(id);
 const form = $('form');
@@ -90,7 +91,7 @@ async function loadSources() {
 
 function describeRefusal(status, message) {
   if (status === 429) {
-    return 'The server is busy with another map. Try again later.';
+    return 'Too many maps are waiting already. Try again later.';
   }
 
   if (status === 413) {
@@ -157,7 +158,7 @@ function describeMissing({failed, total} = {}) {
 }
 
 // Returns how long to wait before the next poll, or null when there is none.
-function showStatus({status, result, tiles, downloads}) {
+function showStatus({status, result, tiles, position, downloads}) {
   if (status === 'Done') {
     showJob({
       title: 'Your map is ready',
@@ -171,6 +172,16 @@ function showStatus({status, result, tiles, downloads}) {
   if (status === 'Failed') {
     showJob({title: 'The map could not be created', text: String(result)});
     return null;
+  }
+
+  if (position) {
+    showJob({
+      title: 'Your map is waiting',
+      text: describePosition(position),
+      hint: 'It starts when another map is done. You can close this page and come back to the same address later.',
+      busy: true,
+    });
+    return WAITING_DELAY;
   }
 
   showJob({

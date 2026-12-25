@@ -5,7 +5,10 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after, afterEach, before, beforeEach, describe, it} from 'node:test';
-import DownloadManager, {type DownloadRequest} from '../src/DownloadManager.ts';
+import DownloadManager, {
+  type DownloadManagerOptions,
+  type DownloadRequest,
+} from '../src/DownloadManager.ts';
 import JobStore from '../src/JobStore.ts';
 import type {UploadedRoute} from '../src/routeSources/uploadSource.ts';
 
@@ -37,10 +40,10 @@ let dir = '';
 let store = new JobStore();
 
 // What a new process does: open the same file with nothing in memory.
-function restart(ttlMs?: number): DownloadManager {
+function restart(options?: DownloadManagerOptions): DownloadManager {
   store.close();
   store = new JobStore('output/jobs.db');
-  return new DownloadManager({store, ttlMs});
+  return new DownloadManager({...options, store});
 }
 
 describe('Job persistence', () => {
@@ -93,7 +96,7 @@ describe('Job persistence', () => {
   });
 
   it('opens a database from before tile counts were stored', () => {
-    store.start(id, request);
+    store.add(id, request);
     store.close();
     const db = new DatabaseSync('output/jobs.db');
     db.exec('ALTER TABLE jobs DROP COLUMN tiles;');
@@ -105,7 +108,7 @@ describe('Job persistence', () => {
   });
 
   it('starts an interrupted job over, without its partial files', async () => {
-    store.start(id, request);
+    store.add(id, request);
     await mkdir(`output/${id}`, {recursive: true});
     await writeFile(`output/${id}/partial.mbtiles`, 'not a database');
 
@@ -121,7 +124,7 @@ describe('Job persistence', () => {
 
   it('starts an interrupted upload over, then forgets the route', async () => {
     const options = {...request, inputFiles: undefined};
-    store.start(id, {...options, route});
+    store.add(id, {...options, route});
     const manager = restart();
     manager.resume();
     const file = String(await manager.awaitDownload(id));
@@ -154,7 +157,7 @@ describe('Job persistence', () => {
   });
 
   it('gives up on a job that was interrupted three times', () => {
-    store.start(id, request, 3);
+    store.add(id, request, 3);
     const manager = restart();
     manager.resume();
     assert.deepEqual(manager.getJobStatus(id), {
@@ -164,14 +167,47 @@ describe('Job persistence', () => {
     });
   });
 
-  it('does not count a requested shutdown as an attempt', () => {
-    store.start(id, request, 3);
-    new DownloadManager({store}).beginShutdown();
-    assert.equal(store.interrupted()?.attempts, 2);
+  it('does not count a requested shutdown as an attempt', async () => {
+    const manager = new DownloadManager({store, maxRunning: 1});
+    const running = manager.startDownload(request);
+    const waiting = manager.startDownload({...request, outputFile: 'second'});
+    assert.deepEqual(store.unfinished(), [
+      {id: running, attempts: 1},
+      {id: waiting, attempts: 0},
+    ]);
+    manager.beginShutdown();
+    assert.deepEqual(store.unfinished(), [
+      {id: running, attempts: 0},
+      {id: waiting, attempts: 0},
+    ]);
+
+    // The one that was waiting is left for the next process.
+    await manager.awaitDownload(running);
+    assert.deepEqual(store.unfinished(), [{id: waiting, attempts: 0}]);
+    const next = restart();
+    next.resume();
+    assert.ok(existsSync(String(await next.awaitDownload(waiting))));
+  });
+
+  it('picks up all unfinished jobs, in the order they were added', async () => {
+    const ids = ['c', 'a', 'b'].map((name) => name.repeat(32));
+    for (const name of ids) {
+      store.add(name, {...request, outputFile: name});
+    }
+
+    store.start(ids[0]);
+    const manager = restart({maxRunning: 1});
+    manager.resume();
+    assert.deepEqual(
+      ids.map((name) => manager.getJobStatus(name).position),
+      [undefined, 1, 2],
+    );
+    await Promise.all(ids.map((name) => manager.awaitDownload(name)));
+    assert.deepEqual(store.unfinished(), []);
   });
 
   it('fails a job that can no longer be started', () => {
-    store.start(id, {...request, sourceType: 'WMTS', sourceName: 'gone'});
+    store.add(id, {...request, sourceType: 'WMTS', sourceName: 'gone'});
     const manager = restart();
     manager.resume();
     assert.match(String(manager.getJobStatus(id).result), /gone/);
@@ -182,11 +218,11 @@ describe('Job persistence', () => {
     const jobId = manager.startDownload(request);
     const file = String(await manager.awaitDownload(jobId));
 
-    restart(60_000).resume();
+    restart({ttlMs: 60_000}).resume();
     assert.ok(existsSync(file));
 
     // A negative age makes everything that has finished count as expired.
-    const later = restart(-1000);
+    const later = restart({ttlMs: -1000});
     later.resume();
     assert.ok(!existsSync(dirname(file)));
     assert.equal(later.getJobStatus(jobId).code, 404);

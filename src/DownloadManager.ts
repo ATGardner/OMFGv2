@@ -3,11 +3,12 @@ import {basename, extname, join} from 'path';
 import DownloadJob from './DownloadJob.ts';
 import {QueueFullError} from './errors.ts';
 import JobStore from './JobStore.ts';
-import {observeJob, observeJobRejected} from './metrics.ts';
+import {observeJob, observeJobRejected, observeJobsWaiting} from './metrics.ts';
 import {getPackager} from './packagers/index.ts';
 import {getRouteSource} from './routeSources/index.ts';
 import UploadSource, {type UploadedRoute} from './routeSources/uploadSource.ts';
 import {getTileSource} from './tileSources/index.ts';
+import TilesManager from './tileSources/tilesManager.ts';
 import type {RouteSource, TileCounts} from './types.ts';
 import {generateId} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
@@ -43,6 +44,7 @@ export interface JobStatus {
   status?: string;
   result?: unknown;
   tiles?: TileCounts;
+  position?: number;
 }
 
 function jobFolder(id: string): string {
@@ -88,10 +90,15 @@ function getRouteName({
  */
 const MAX_ATTEMPTS = 3;
 
-interface RunningJob {
-  id: string;
-  job: DownloadJob;
-  finished: Promise<string | string[]>;
+const DEFAULT_MAX_RUNNING = 3;
+const DEFAULT_MAX_WAITING = 10;
+
+/*
+ * A job that has not ended yet. It is waiting for as long as it has no `job`.
+ */
+interface ActiveJob {
+  job?: DownloadJob;
+  finished: PromiseWithResolvers<string | string[]>;
 }
 
 export interface DownloadManagerOptions {
@@ -100,6 +107,10 @@ export interface DownloadManagerOptions {
   ttlMs?: number;
   // How many tiles one job may need
   maxTiles?: number;
+  // How many jobs run at the same time
+  maxRunning?: number;
+  // How many more can wait for one of those to end
+  maxWaiting?: number;
 }
 
 export default class DownloadManager {
@@ -109,24 +120,38 @@ export default class DownloadManager {
 
   readonly #maxTiles?: number;
 
-  #running: RunningJob | null = null;
+  readonly #maxRunning: number;
+
+  readonly #maxWaiting: number;
+
+  readonly #tilesManager = new TilesManager();
+
+  // By id, in the order they were added, which is the order they start in
+  readonly #active = new Map<string, ActiveJob>();
+
+  #stopping = false;
 
   constructor({
     store = new JobStore(),
     ttlMs = DEFAULT_TTL_MS,
     maxTiles,
+    maxRunning = DEFAULT_MAX_RUNNING,
+    maxWaiting = DEFAULT_MAX_WAITING,
   }: DownloadManagerOptions = {}) {
     this.#store = store;
     this.#ttlMs = ttlMs;
     this.#maxTiles = maxTiles;
+    this.#maxRunning = maxRunning;
+    this.#maxWaiting = maxWaiting;
   }
 
   /*
    * Resolves with the packaged file names, which is what the CLI prints.
    */
   async awaitDownload(id: string): Promise<string | string[]> {
-    if (this.#running?.id === id) {
-      return await this.#running.finished;
+    const active = this.#active.get(id);
+    if (active) {
+      return await active.finished.promise;
     }
 
     const {files, error} = this.#store.get(id) ?? {};
@@ -140,7 +165,8 @@ export default class DownloadManager {
   /*
    * `result` is an estimate of the milliseconds left while the job runs, its
    * file names once it is done, and the reason if it failed. `tiles` says how
-   * complete a finished map is.
+   * complete a finished map is. `position` is the place in line of a job that
+   * is waiting, where 1 is the next to start.
    */
   getJobStatus(id: string): JobStatus {
     const stored = this.#store.get(id);
@@ -152,68 +178,86 @@ export default class DownloadManager {
     }
 
     const {status, files, tiles, error} = stored;
-    const estimate =
-      this.#running?.id === id ? this.#running.job.estimate : null;
+    const estimate = this.#active.get(id)?.job?.estimate ?? null;
     const result = files ?? error ?? estimate;
-    logger.info(`code: 200, status: ${status}, result: ${String(result)}`);
-    return {code: 200, status, result, ...(tiles && {tiles})};
+    const position = this.#getWaiting().indexOf(id) + 1;
+    logger.info(
+      `code: 200, status: ${status}, result: ${String(result)}${position ? `, position: ${position}` : ''}`,
+    );
+    return {
+      code: 200,
+      status,
+      result,
+      ...(tiles && {tiles}),
+      ...(position > 0 && {position}),
+    };
   }
 
   /*
-   * Called once at startup. Picks up the job that the previous process did not
-   * live to finish, from the beginning: the packagers commit separately, so
-   * the files they left can disagree about which tiles they hold. The tiles
-   * themselves are mostly in the cache by now.
+   * Called once at startup. Picks up the jobs that the previous process did
+   * not live to finish. Those that were running start from the beginning: the
+   * packagers commit separately, so the files they left can disagree about
+   * which tiles they hold. The tiles themselves are mostly in the cache by now.
    */
   resume(): void {
     this.#prune();
-    const interrupted = this.#store.interrupted();
-    if (!interrupted) {
-      return;
+    for (const {id, attempts} of this.#store.unfinished()) {
+      if (attempts >= MAX_ATTEMPTS) {
+        logger.error(`Job ${id} was interrupted ${attempts} times, giving up`);
+        this.#store.fail(id, `Interrupted ${attempts} times`);
+      } else {
+        logger.info(`Picking up unfinished job ${id}`);
+        this.#activate(id);
+      }
     }
 
-    const {id, request, attempts} = interrupted;
-    if (attempts >= MAX_ATTEMPTS) {
-      logger.error(`Job ${id} was interrupted ${attempts} times, giving up`);
-      this.#store.fail(id, `Interrupted ${attempts} times`);
-      return;
-    }
+    this.#startWaiting();
+  }
 
-    logger.info(`Restarting interrupted job ${id}`);
-    try {
-      this.#launch(request, attempts + 1, id);
-    } catch (error) {
-      // The request was fine once, but this version may no longer accept it.
-      logger.error(`Could not restart job ${id}`, error);
-      this.#store.fail(id, describe(error));
+  /*
+   * No job starts from here on. Those that are waiting do so in the next
+   * process. A restart that was asked for says nothing about the jobs that are
+   * running, so it does not count towards MAX_ATTEMPTS.
+   */
+  beginShutdown(): void {
+    this.#stopping = true;
+    for (const [id, {job}] of this.#active) {
+      if (job) {
+        this.#store.forgiveAttempt(id);
+      }
     }
   }
 
   /*
-   * A restart that was asked for says nothing about the job, so it does not
-   * count towards MAX_ATTEMPTS.
+   * A request for the same map as a job that has not ended yet gets that job.
    */
-  beginShutdown(): void {
-    this.#store.forgiveAttempt();
-  }
-
   startDownload(request: DownloadRequest): string {
-    if (this.#running) {
+    // Also refuses a source that cannot be used, while the client is listening.
+    const {id} = this.#plan(request);
+    if (this.#active.has(id)) {
+      return id;
+    }
+
+    if (this.#active.size >= this.#maxRunning + this.#maxWaiting) {
       /*
-       * Counted because it is the only way to tell that the one-job-at-a-time
-       * limit is costing anyone anything.
+       * Counted because it is the only way to tell that the limits are costing
+       * anyone anything.
        */
       observeJobRejected();
-      throw new QueueFullError('Another job is running, try again later');
+      throw new QueueFullError('Too many jobs are waiting, try again later');
     }
 
     this.#prune();
-    return this.#launch(request, 1);
+    this.#store.add(id, request);
+    this.#activate(id);
+    this.#startWaiting();
+    return id;
   }
 
   /*
    * Runs only at startup and ahead of a new job, which is when space is about
-   * to be needed, and when no job is running that could lose a file to it.
+   * to be needed. Leaves the jobs that are running or waiting alone, because
+   * they have not finished.
    */
   #prune(): void {
     for (const id of this.#store.finishedBefore(Date.now() - this.#ttlMs)) {
@@ -228,20 +272,56 @@ export default class DownloadManager {
     }
   }
 
-  async #run(id: string, job: DownloadJob): Promise<string | string[]> {
-    try {
-      const {files, tiles} = await observeJob(() => job.start());
-      this.#store.finish(id, files, tiles);
-      return files;
-    } catch (error) {
-      this.#store.fail(id, describe(error));
-      throw error;
-    } finally {
-      this.#running = null;
+  #getWaiting(): string[] {
+    return [...this.#active].filter(([, {job}]) => !job).map(([id]) => id);
+  }
+
+  #activate(id: string): void {
+    const finished = Promise.withResolvers<string | string[]>();
+    /*
+     * Nobody awaits a job started over HTTP, so without this a failure would be
+     * an unhandled rejection. Its client reads the reason from the store.
+     */
+    finished.promise.catch((error: unknown) => {
+      logger.error(`Job ${id} failed`, error);
+    });
+    this.#active.set(id, {finished});
+  }
+
+  #startWaiting(): void {
+    const waiting = this.#getWaiting();
+    const free = this.#maxRunning - (this.#active.size - waiting.length);
+    const starting = this.#stopping ? [] : waiting.slice(0, Math.max(free, 0));
+    observeJobsWaiting(waiting.length - starting.length);
+    for (const id of starting) {
+      this.#run(id, this.#active.get(id)!).catch((error: unknown) => {
+        logger.error(`Could not record how job ${id} ended`, error);
+      });
     }
   }
 
-  #launch(request: DownloadRequest, attempts: number, jobId?: string): string {
+  // Never rejects because of the job, which reports through `finished`.
+  async #run(id: string, active: ActiveJob): Promise<void> {
+    const {resolve, reject} = active.finished;
+    try {
+      const job = this.#createJob(id, this.#store.start(id));
+      active.job = job;
+      const {files, tiles} = await observeJob(() => job.start());
+      this.#store.finish(id, files, tiles);
+      resolve(files);
+    } catch (error) {
+      reject(error);
+      this.#store.fail(id, describe(error));
+    } finally {
+      this.#active.delete(id);
+      this.#startWaiting();
+    }
+  }
+
+  /*
+   * What the request comes down to. Opens and writes nothing.
+   */
+  #plan(request: DownloadRequest) {
     const {
       sourceType,
       sourceName,
@@ -250,7 +330,6 @@ export default class DownloadManager {
       maxZoom,
       outputType,
       outputFile,
-      ownFolder = false,
     } = request;
     const routeSource = createRouteSource(request);
     const tileSource = getTileSource(
@@ -258,6 +337,7 @@ export default class DownloadManager {
       sourceName ?? sourceFile ?? '',
       minZoom,
       maxZoom,
+      this.#tilesManager,
     );
     if (!tileSource) {
       throw new Error(`Unknown source type "${sourceType}"`);
@@ -266,20 +346,20 @@ export default class DownloadManager {
     const name =
       outputFile ??
       `${getRouteName(request)} - ${sourceName ?? sourceType} - ${minZoom}-${maxZoom}`;
-    /*
-     * Worked out before the packager exists, because opening it creates the
-     * file, and the id is part of where that file goes.
-     */
-    const id =
-      jobId ??
-      generateId(
-        routeSource.id,
-        tileSource.id,
-        outputType,
-        name,
-        minZoom,
-        maxZoom,
-      );
+    const id = generateId(
+      routeSource.id,
+      tileSource.id,
+      outputType,
+      name,
+      minZoom,
+      maxZoom,
+    );
+    return {id, name, routeSource, tileSource};
+  }
+
+  #createJob(id: string, request: DownloadRequest): DownloadJob {
+    const {outputType, outputFile, minZoom, maxZoom, ownFolder} = request;
+    const {name, routeSource, tileSource} = this.#plan(request);
     if (ownFolder) {
       // Whatever an earlier run of this job left there
       rmSync(jobFolder(id), {recursive: true, force: true});
@@ -290,7 +370,7 @@ export default class DownloadManager {
       outputType,
       ownFolder || !outputFile ? join(defaultFolder, name) : outputFile,
     );
-    const job = new DownloadJob(
+    return new DownloadJob(
       routeSource,
       tileSource,
       packager,
@@ -298,16 +378,5 @@ export default class DownloadManager {
       maxZoom,
       this.#maxTiles,
     );
-    this.#store.start(id, request, attempts);
-    const finished = this.#run(id, job);
-    this.#running = {id, job, finished};
-    /*
-     * Nobody awaits a job started over HTTP, so without this a failure would be
-     * an unhandled rejection. Its client reads the reason from the store.
-     */
-    finished.catch((error: unknown) => {
-      logger.error(`Job ${id} failed`, error);
-    });
-    return id;
   }
 }

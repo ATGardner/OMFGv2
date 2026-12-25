@@ -12,9 +12,9 @@ export interface StoredJob {
   error?: string;
 }
 
-export interface InterruptedJob {
+export interface UnfinishedJob {
   id: string;
-  request: DownloadRequest;
+  // How many times it was started, which is 0 for one that is still waiting
   attempts: number;
 }
 
@@ -74,13 +74,29 @@ export default class JobStore {
   /*
    * Replaces the previous run of the same job, if there was one.
    */
-  start(id: string, request: DownloadRequest, attempts = 1): void {
+  add(id: string, request: DownloadRequest, attempts = 0): void {
     this.#db
       .prepare(
         `INSERT OR REPLACE INTO jobs (id, request, status, attempts)
          VALUES ($id, $request, 'Pending', $attempts);`,
       )
       .run({$id: id, $request: JSON.stringify(request), $attempts: attempts});
+  }
+
+  /*
+   * Counts the attempt, and returns what was asked for.
+   */
+  start(id: string): DownloadRequest {
+    const row = this.#db
+      .prepare(
+        'UPDATE jobs SET attempts = attempts + 1 WHERE id = $id RETURNING request;',
+      )
+      .get({$id: id});
+    if (!row) {
+      throw new Error(`Job ${id} is not in the database`);
+    }
+
+    return JSON.parse(row.request as string) as DownloadRequest;
   }
 
   finish(id: string, files: string | string[], tiles: TileCounts): void {
@@ -107,31 +123,28 @@ export default class JobStore {
   }
 
   /*
-   * The job a previous process left unfinished. There is never more than one,
-   * because only one runs at a time.
+   * The jobs a previous process left unfinished, in the order they were added.
+   * That is also the order they start in, so those that were running are first.
    */
-  interrupted(): InterruptedJob | undefined {
-    const row = this.#db
+  unfinished(): UnfinishedJob[] {
+    return this.#db
       .prepare(
-        "SELECT id, request, attempts FROM jobs WHERE status = 'Pending';",
+        "SELECT id, attempts FROM jobs WHERE status = 'Pending' ORDER BY rowid;",
       )
-      .get();
-    return (
-      row && {
-        id: row.id as string,
-        request: JSON.parse(row.request as string) as DownloadRequest,
-        attempts: row.attempts as number,
-      }
-    );
+      .all()
+      .map(({id, attempts}) => ({
+        id: id as string,
+        attempts: attempts as number,
+      }));
   }
 
   /*
-   * Takes back the attempt of the running job.
+   * Takes back the attempt of a running job.
    */
-  forgiveAttempt(): void {
-    this.#db.exec(
-      "UPDATE jobs SET attempts = attempts - 1 WHERE status = 'Pending';",
-    );
+  forgiveAttempt(id: string): void {
+    this.#db
+      .prepare('UPDATE jobs SET attempts = attempts - 1 WHERE id = $id;')
+      .run({$id: id});
   }
 
   finishedBefore(time: number): string[] {
