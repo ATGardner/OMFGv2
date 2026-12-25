@@ -75,7 +75,7 @@ app.post('/downloadTiles', async (req, res) => {
 });
 
 app.get('/queue/:id', ({params: {id}}, res) => {
-  const {code, status, result} = downloadManager.getJobStatus(id);
+  const {code, status, result, tiles} = downloadManager.getJobStatus(id);
   /*
    * `result` is an ETA, the reason for a failure or the packager's own paths. `downloads` is the part a client can act on: the
    * URLs of the route below, which is the only way the packaged file leaves
@@ -83,7 +83,7 @@ app.get('/queue/:id', ({params: {id}}, res) => {
    */
   res
     .status(code)
-    .send({status, result, downloads: toDownloadUrls(status, result)});
+    .send({status, result, tiles, downloads: toDownloadUrls(status, result)});
 });
 
 /*

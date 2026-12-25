@@ -6,6 +6,7 @@ import {observeJob, observeJobRejected} from './metrics.ts';
 import {getPackager} from './packagers/index.ts';
 import {getRouteSource} from './routeSources/index.ts';
 import {getTileSource} from './tileSources/index.ts';
+import type {TileCounts} from './types.ts';
 import {generateId} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
 
@@ -38,6 +39,7 @@ export interface JobStatus {
   code: number;
   status?: string;
   result?: unknown;
+  tiles?: TileCounts;
 }
 
 function jobFolder(id: string): string {
@@ -110,7 +112,8 @@ export default class DownloadManager {
 
   /*
    * `result` is an estimate of the milliseconds left while the job runs, its
-   * file names once it is done, and the reason if it failed.
+   * file names once it is done, and the reason if it failed. `tiles` says how
+   * complete a finished map is.
    */
   getJobStatus(id: string): JobStatus {
     const stored = this.#store.get(id);
@@ -121,12 +124,12 @@ export default class DownloadManager {
       };
     }
 
-    const {status, files, error} = stored;
+    const {status, files, tiles, error} = stored;
     const estimate =
       this.#running?.id === id ? this.#running.job.estimate : null;
     const result = files ?? error ?? estimate;
     logger.info(`code: 200, status: ${status}, result: ${String(result)}`);
-    return {code: 200, status, result};
+    return {code: 200, status, result, ...(tiles && {tiles})};
   }
 
   /*
@@ -201,8 +204,8 @@ export default class DownloadManager {
 
   async #run(id: string, job: DownloadJob): Promise<string | string[]> {
     try {
-      const files = await observeJob(() => job.start());
-      this.#store.finish(id, files);
+      const {files, tiles} = await observeJob(() => job.start());
+      this.#store.finish(id, files, tiles);
       return files;
     } catch (error) {
       this.#store.fail(id, describe(error));

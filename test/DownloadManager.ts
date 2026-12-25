@@ -6,8 +6,7 @@ import {join} from 'node:path';
 import {after, before, describe, it} from 'node:test';
 import DownloadManager, {type DownloadRequest} from '../src/DownloadManager.ts';
 
-const gpx =
-  '<gpx version="1.1"><trk><trkseg><trkpt lat="32" lon="35"/></trkseg></trk></gpx>';
+const gpx = '<gpx version="1.1"><wpt lat="32.10" lon="34.98"/></gpx>';
 const cwd = process.cwd();
 const downloadManager = new DownloadManager();
 let dir = '';
@@ -32,6 +31,9 @@ describe('Output location', () => {
     await Promise.all(['a', 'b'].map((folder) => mkdir(folder)));
     await writeFile('a/route.gpx', gpx);
     await writeFile('b/route.gpx', gpx);
+    // The only tile that the route needs at zoom 10
+    await mkdir('tiles/10/611', {recursive: true});
+    await writeFile('tiles/10/611/415.png', 'tile');
   });
 
   after(async () => {

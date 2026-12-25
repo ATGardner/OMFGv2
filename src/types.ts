@@ -74,6 +74,14 @@ export interface Packager {
 }
 
 /*
+ * How complete a finished map is.
+ */
+export interface TileCounts {
+  total: number;
+  failed: number;
+}
+
+/*
  * One entry of src/tileSources/sources.json. `compress` selects `JPEGSource`
  * over a plain `WMTSSource`; `quality` is the JPEG quality that source is
  * re-encoded at, defaulting to 50 when the entry omits it.

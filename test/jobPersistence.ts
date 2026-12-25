@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {after, afterEach, before, beforeEach, describe, it} from 'node:test';
 import DownloadManager, {type DownloadRequest} from '../src/DownloadManager.ts';
 import JobStore from '../src/JobStore.ts';
@@ -35,8 +36,11 @@ describe('Job persistence', () => {
     process.chdir(dir);
     await writeFile(
       'route.gpx',
-      '<gpx version="1.1"><wpt lat="32" lon="35"/></gpx>',
+      '<gpx version="1.1"><wpt lat="32.10" lon="34.98"/></gpx>',
     );
+    // The only tile that the route needs at zoom 10
+    await mkdir('tiles/10/611', {recursive: true});
+    await writeFile('tiles/10/611/415.png', 'tile');
   });
 
   after(async () => {
@@ -61,6 +65,7 @@ describe('Job persistence', () => {
       code: 200,
       status: 'Done',
       result: files,
+      tiles: {total: 1, failed: 0},
     });
   });
 
@@ -71,6 +76,18 @@ describe('Job persistence', () => {
     const {status, result} = restart().getJobStatus(jobId);
     assert.equal(status, 'Failed');
     assert.match(String(result), /ENOENT.*no\.gpx/);
+  });
+
+  it('opens a database from before tile counts were stored', () => {
+    store.start(id, request);
+    store.close();
+    const db = new DatabaseSync('output/jobs.db');
+    db.exec('ALTER TABLE jobs DROP COLUMN tiles;');
+    db.close();
+
+    store = new JobStore('output/jobs.db');
+    store.finish(id, 'map.zip', {total: 2, failed: 1});
+    assert.deepEqual(store.get(id)?.tiles, {total: 2, failed: 1});
   });
 
   it('starts an interrupted job over, without its partial files', async () => {
