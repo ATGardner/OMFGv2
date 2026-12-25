@@ -1,6 +1,7 @@
 import {rmSync} from 'fs';
 import {basename, extname, join} from 'path';
 import DownloadJob from './DownloadJob.ts';
+import {QueueFullError} from './errors.ts';
 import JobStore from './JobStore.ts';
 import {observeJob, observeJobRejected} from './metrics.ts';
 import {getPackager} from './packagers/index.ts';
@@ -173,12 +174,11 @@ export default class DownloadManager {
   startDownload(request: DownloadRequest): string {
     if (this.#running) {
       /*
-       * Counted separately from the 500 this becomes, because it is not a
-       * fault: it is the one-job-at-a-time limit turning someone away, and
-       * the only way to tell that the limit is costing anyone anything.
+       * Counted because it is the only way to tell that the one-job-at-a-time
+       * limit is costing anyone anything.
        */
       observeJobRejected();
-      throw new Error('Download queue is full');
+      throw new QueueFullError('Another job is running, try again later');
     }
 
     this.#prune();

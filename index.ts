@@ -1,7 +1,7 @@
-import express, {type ErrorRequestHandler} from 'express';
+import express from 'express';
 import {parseHttpRequest} from './arguments.ts';
 import DownloadManager from './src/DownloadManager.ts';
-import {BadRequestError} from './src/errors.ts';
+import {errorHandler} from './src/errorHandler.ts';
 import {
   beginDraining,
   createHealthRouter,
@@ -94,17 +94,6 @@ app.get('/queue/:id', ({params: {id}}, res) => {
 app.use(createOutputRouter());
 
 app.use(errorLogger);
-
-const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
-  if (res.headersSent) {
-    next(error);
-    return;
-  }
-
-  const status = error instanceof BadRequestError ? error.status : 500;
-  res.status(status).send(String(error));
-};
-
 app.use(errorHandler);
 
 downloadManager.resume();

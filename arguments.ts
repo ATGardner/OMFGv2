@@ -78,7 +78,22 @@ export function getParser(processArgs: string[] = []) {
     })
     .help('h')
     .alias('h', 'help')
-    .check(({minZoom, maxZoom}) => {
+    .check(({inputFiles, relationId, minZoom, maxZoom}) => {
+      if (inputFiles === undefined && relationId === undefined) {
+        throw new Error('Either relationId or inputFiles is required');
+      }
+
+      if (
+        relationId !== undefined &&
+        !(Number.isInteger(relationId) && relationId > 0)
+      ) {
+        throw new Error('relationId must be a positive whole number');
+      }
+
+      if (!Number.isInteger(minZoom) || !Number.isInteger(maxZoom)) {
+        throw new Error('minZoom and maxZoom must be whole numbers');
+      }
+
       if (minZoom < 0) {
         throw new Error('minZoom must be >= 0');
       }
@@ -155,7 +170,11 @@ export async function parseHttpRequest(
 
   const argv = await getParser()
     .config(body as Record<string, unknown>)
-    .exitProcess(false).argv;
+    .exitProcess(false)
+    // Instead of printing the CLI's usage to the server's log
+    .fail((message, error) => {
+      throw new BadRequestError(message || error.message);
+    }).argv;
   const request = toDownloadRequest(argv);
   if (request.inputFiles) {
     throw new BadRequestError(
