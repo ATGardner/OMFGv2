@@ -66,6 +66,8 @@ spec:
               value: {{ .Values.metrics.enabled | quote }}
             - name: METRICS_PORT
               value: {{ .Values.metrics.port | quote }}
+            - name: OUTPUT_TTL_HOURS
+              value: {{ .Values.outputTtlHours | quote }}
             {{- with .Values.logLevel }}
             # Only when set, unlike the metrics pair above: the app's default
             # is the one this chart wants, so there is nothing to override

@@ -260,12 +260,13 @@ export function observeJobRejected(): void {
   jobsRejected.inc();
 }
 
-export async function observeJob(run: () => Promise<void>): Promise<void> {
+export async function observeJob<T>(run: () => Promise<T>): Promise<T> {
   const stop = jobDuration.startTimer();
   jobsActive.inc();
   try {
-    await run();
+    const result = await run();
     stop({outcome: 'success'});
+    return result;
   } catch (error) {
     stop({outcome: 'failure'});
     throw error;

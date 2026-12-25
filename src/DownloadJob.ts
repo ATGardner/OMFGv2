@@ -1,6 +1,6 @@
 import type {FeatureCollection, Geometry} from 'geojson';
 import {observeJobTiles, observeTileProcessed} from './metrics.ts';
-import type {JobState, Packager, RouteSource, TileSource} from './types.ts';
+import type {Packager, RouteSource, TileSource} from './types.ts';
 import {coordinates2Tiles, extractCoordinates} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
 import type Tile from './utils/Tile.ts';
@@ -29,24 +29,24 @@ function* extractUniqueTileDefinitions(
 }
 
 class Counters {
-  private readonly total: number;
+  readonly #total: number;
 
-  private done = 0;
+  #done = 0;
 
-  private failed = 0;
+  #failed = 0;
 
-  private readonly t0 = new Date().getTime();
+  readonly #t0 = new Date().getTime();
 
   constructor(total: number) {
-    this.total = total;
+    this.#total = total;
   }
 
   get completed(): number {
-    return this.done + this.failed;
+    return this.#done + this.#failed;
   }
 
   get percent(): number {
-    return Math.floor((100 * this.completed) / this.total);
+    return Math.floor((100 * this.completed) / this.#total);
   }
 
   /*
@@ -54,170 +54,143 @@ class Counters {
    */
   get estimate(): number {
     const t1 = new Date().getTime();
-    const ty = t1 - this.t0;
+    const ty = t1 - this.#t0;
     const msPerCount = ty / this.completed;
-    const remaining = this.total - this.completed;
+    const remaining = this.#total - this.completed;
     return msPerCount * remaining;
   }
 
   incrementDone(): void {
-    this.done += 1;
+    this.#done += 1;
   }
 
   incrementFailed(): void {
-    this.failed += 1;
+    this.#failed += 1;
   }
 
   toString(): string {
-    return `Done ${this.percent}% ${this.done}/${this.total} [${this.failed} failed]`;
+    return `Done ${this.percent}% ${this.#done}/${this.#total} [${this.#failed} failed]`;
   }
 }
 
 export default class DownloadJob {
-  readonly id: string;
+  readonly #routeSource: RouteSource;
 
-  /*
-   * Set by `DownloadManager` once the job is queued, so `awaitDownload` has
-   * something to hand back. It used to be read there and never written, which
-   * made awaiting a job resolve with `undefined` instead of its result.
-   */
-  promise?: Promise<void>;
+  readonly #tileSource: TileSource;
 
-  private readonly routeSource: RouteSource;
+  readonly #packager: Packager;
 
-  private readonly tileSource: TileSource;
+  readonly #minZoom: number;
 
-  private readonly packager: Packager;
+  readonly #maxZoom: number;
 
-  private readonly minZoom: number;
-
-  private readonly maxZoom: number;
-
-  private readonly _state: JobState = {status: 'N/A'};
-
-  private counters?: Counters;
+  #counters?: Counters;
 
   constructor(
-    id: string,
     routeSource: RouteSource,
     tileSource: TileSource,
     packager: Packager,
     minZoom: number,
     maxZoom: number,
   ) {
-    this.id = id;
-    this.routeSource = routeSource;
-    this.tileSource = tileSource;
-    this.packager = packager;
-    this.minZoom = minZoom;
-    this.maxZoom = maxZoom;
+    this.#routeSource = routeSource;
+    this.#tileSource = tileSource;
+    this.#packager = packager;
+    this.#minZoom = minZoom;
+    this.#maxZoom = maxZoom;
   }
 
-  get state(): JobState {
-    if (this.counters) {
-      this._state.result = this.counters.estimate;
-    }
-
-    return this._state;
+  /*
+   * Milliseconds still to go, once there are finished tiles to judge it by.
+   */
+  get estimate(): number | null {
+    return this.#counters?.completed ? this.#counters.estimate : null;
   }
 
-  async start(): Promise<void> {
-    try {
-      this.state.status = 'Pending';
-      const geoJson = await this.routeSource.getGeoJson();
-      const tileDefinitions = [
-        ...extractUniqueTileDefinitions(geoJson, this.minZoom, this.maxZoom),
-      ];
-      const total = tileDefinitions.length;
-      const counters = new Counters(total);
-      this.counters = counters;
-      observeJobTiles(total);
-      logger.verbose(`Downloading ${total} tiles`);
-      let percent = 0;
-      const promises = [];
-      await this.tileSource.init();
-      this.packager.init(this.tileSource);
-      for (const td of tileDefinitions) {
-        const tilePromise = (async () => {
-          try {
-            if (this.packager.hasTile(td)) {
-              observeTileProcessed('packaged');
-              counters.incrementDone();
-              return;
-            }
+  async start(): Promise<string | string[]> {
+    const geoJson = await this.#routeSource.getGeoJson();
+    const tileDefinitions = [
+      ...extractUniqueTileDefinitions(geoJson, this.#minZoom, this.#maxZoom),
+    ];
+    const total = tileDefinitions.length;
+    const counters = new Counters(total);
+    this.#counters = counters;
+    observeJobTiles(total);
+    logger.verbose(`Downloading ${total} tiles`);
+    let percent = 0;
+    const promises = [];
+    await this.#tileSource.init();
+    this.#packager.init(this.#tileSource);
+    for (const td of tileDefinitions) {
+      const tilePromise = (async () => {
+        try {
+          if (this.#packager.hasTile(td)) {
+            observeTileProcessed('packaged');
+            counters.incrementDone();
+            return;
+          }
 
-            const data = await this.tileSource.getTileData(td);
-            if (data) {
-              this.packager.addTile(td, data);
-              /*
-               * `fetched` covers both a real download and a tile the source
-               * served out of its own SQLite cache — from here the two are
-               * one call. The split is recoverable anyway: only a download
-               * observes `omfg_tile_download_duration_seconds`, so the two
-               * counts side by side give the cache hit rate.
-               */
-              observeTileProcessed('fetched');
-              counters.incrementDone();
-            } else {
-              observeTileProcessed('failed');
-              counters.incrementFailed();
-            }
-          } catch (error) {
+          const data = await this.#tileSource.getTileData(td);
+          if (data) {
+            this.#packager.addTile(td, data);
             /*
-             * The reason goes in the message rather than beside it: a trailing
-             * string argument is not metadata winston knows what to do with,
-             * and it dropped it — so this line read `Failed getting tile
-             * 5/12/9` and never said why. An Error passed here instead is
-             * unpacked into a `stack` field by the logger's `errors` format.
+             * `fetched` covers both a real download and a tile the source
+             * served out of its own SQLite cache — from here the two are
+             * one call. The split is recoverable anyway: only a download
+             * observes `omfg_tile_download_duration_seconds`, so the two
+             * counts side by side give the cache hit rate.
              */
-            logger.error(
-              `Failed getting tile ${td.toString()}: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            );
+            observeTileProcessed('fetched');
+            counters.incrementDone();
+          } else {
             observeTileProcessed('failed');
             counters.incrementFailed();
-          } finally {
-            const newPercent = counters.percent;
-            if (newPercent > percent) {
-              percent = newPercent;
-              logger.verbose(counters.toString());
-            }
           }
-        })();
-        promises.push(tilePromise);
-      }
-
-      await Promise.all(promises);
-      this.counters = undefined;
-      /*
-       * Nothing closed the tile source before, which merely leaked its cache
-       * handle while every write was its own transaction. Now the last partial
-       * batch of cache entries is only committed here, so skipping it would
-       * silently re-download those tiles next run.
-       *
-       * Logged rather than thrown: the cache is an optimisation, and a job
-       * whose tiles all downloaded should still produce its output.
-       */
-      try {
-        await this.tileSource.close?.();
-      } catch (error) {
-        logger.warn('Failed closing the tile source cache', error);
-      }
-
-      this.state.result = await this.packager.close(
-        this.routeSource.routeAttribution,
-        this.tileSource.attribution,
-      );
-      this.state.status = 'Done';
-    } catch (error) {
-      /*
-       * Both of these used to assign `result`, so a failed job reported the
-       * string 'Failed' as its result and kept whatever status it had reached.
-       */
-      this.state.result = error;
-      this.state.status = 'Failed';
-      throw error;
+        } catch (error) {
+          /*
+           * The reason goes in the message rather than beside it: a trailing
+           * string argument is not metadata winston knows what to do with,
+           * and it dropped it — so this line read `Failed getting tile
+           * 5/12/9` and never said why. An Error passed here instead is
+           * unpacked into a `stack` field by the logger's `errors` format.
+           */
+          logger.error(
+            `Failed getting tile ${td.toString()}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+          observeTileProcessed('failed');
+          counters.incrementFailed();
+        } finally {
+          const newPercent = counters.percent;
+          if (newPercent > percent) {
+            percent = newPercent;
+            logger.verbose(counters.toString());
+          }
+        }
+      })();
+      promises.push(tilePromise);
     }
+
+    await Promise.all(promises);
+    /*
+     * Nothing closed the tile source before, which merely leaked its cache
+     * handle while every write was its own transaction. Now the last partial
+     * batch of cache entries is only committed here, so skipping it would
+     * silently re-download those tiles next run.
+     *
+     * Logged rather than thrown: the cache is an optimisation, and a job
+     * whose tiles all downloaded should still produce its output.
+     */
+    try {
+      await this.#tileSource.close?.();
+    } catch (error) {
+      logger.warn('Failed closing the tile source cache', error);
+    }
+
+    return await this.#packager.close(
+      this.#routeSource.routeAttribution,
+      this.#tileSource.attribution,
+    );
   }
 }

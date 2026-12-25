@@ -1,12 +1,13 @@
 import express, {type ErrorRequestHandler} from 'express';
 import {parseHttpRequest} from './arguments.ts';
-import downloadManager from './src/DownloadManager.ts';
+import DownloadManager from './src/DownloadManager.ts';
 import {BadRequestError} from './src/errors.ts';
 import {
   beginDraining,
   createHealthRouter,
   ensureDataDirs,
 } from './src/health.ts';
+import JobStore from './src/JobStore.ts';
 import {
   metricsMiddleware,
   startMetricsServer,
@@ -17,6 +18,32 @@ import {errorLogger, getLogger, requestLogger} from './src/utils/logging.ts';
 
 const logger = getLogger('index');
 const app = express();
+
+/*
+ * Before anything is opened, so a volume the pod cannot write to is already
+ * failing readiness by the time the first probe arrives, rather than being
+ * discovered by a tile write an hour into a download.
+ */
+await ensureDataDirs();
+
+/*
+ * On the output volume, beside the files it describes, so that the two are
+ * kept or lost together. A database that cannot be opened is not fatal, for
+ * the same reason an unwritable volume is not: see `ensureDataDirs`.
+ */
+function openJobStore(): JobStore {
+  try {
+    return new JobStore('output/jobs.db');
+  } catch (error) {
+    logger.error('Could not open output/jobs.db, jobs will not persist', error);
+    return new JobStore();
+  }
+}
+
+const downloadManager = new DownloadManager({
+  store: openJobStore(),
+  ttlMs: (Number(process.env.OUTPUT_TTL_HOURS) || 24) * 60 * 60 * 1000,
+});
 
 /*
  * `app.use(json())` before, with nothing named `json` in scope — the server
@@ -50,8 +77,7 @@ app.post('/downloadTiles', async (req, res) => {
 app.get('/queue/:id', ({params: {id}}, res) => {
   const {code, status, result} = downloadManager.getJobStatus(id);
   /*
-   * `result` stays exactly as the job reported it — an ETA, an Error or the
-   * packager's own paths. `downloads` is the part a client can act on: the
+   * `result` is an ETA, the reason for a failure or the packager's own paths. `downloads` is the part a client can act on: the
    * URLs of the route below, which is the only way the packaged file leaves
    * this container.
    */
@@ -81,12 +107,7 @@ const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
 
 app.use(errorHandler);
 
-/*
- * Before the listener, so a volume the pod cannot write to is already failing
- * readiness by the time the first probe arrives, rather than being discovered
- * by a tile write an hour into a download.
- */
-await ensureDataDirs();
+downloadManager.resume();
 
 const port = process.env.PORT ?? 3000;
 const server = app.listen(port, () => {
@@ -106,13 +127,13 @@ const DRAIN_MS = 10_000;
 /*
  * Nothing here calls process.exit. With both listeners closed an idle process
  * runs out of handles and ends on its own, while one still running a download
- * keeps going until the job finishes or the grace period expires — which is
- * the better of the two outcomes for a job that has been fetching tiles for an
- * hour.
+ * keeps going until the job finishes or the grace period expires. In the second
+ * case the next process restarts the job.
  */
 process.once('SIGTERM', () => {
   logger.info('SIGTERM received, draining');
   beginDraining();
+  downloadManager.beginShutdown();
   setTimeout(() => {
     server.close(() => {
       logger.info('API listener closed');

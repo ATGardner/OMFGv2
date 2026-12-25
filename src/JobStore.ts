@@ -1,0 +1,135 @@
+import {DatabaseSync} from 'node:sqlite';
+import type {DownloadRequest} from './DownloadManager.ts';
+import {ensurePath} from './utils/index.ts';
+
+export interface StoredJob {
+  status: 'Pending' | 'Done' | 'Failed';
+  // What the packager returned, once the job is Done
+  files?: string | string[];
+  // Why the job is Failed
+  error?: string;
+}
+
+export interface InterruptedJob {
+  id: string;
+  request: DownloadRequest;
+  attempts: number;
+}
+
+/*
+ * What has to outlive the process: which jobs there are, what was asked for,
+ * and how each one ended. Progress is not in here, because a job that is
+ * interrupted starts over.
+ *
+ * In memory unless given a file, which is what the CLI and the tests want.
+ */
+export default class JobStore {
+  readonly #db: DatabaseSync;
+
+  constructor(fileName?: string) {
+    if (fileName) {
+      ensurePath(fileName);
+    }
+
+    this.#db = new DatabaseSync(fileName ?? ':memory:');
+    this.#db.exec(
+      `CREATE TABLE IF NOT EXISTS jobs (
+         id text PRIMARY KEY,
+         request text NOT NULL,
+         status text NOT NULL,
+         attempts integer NOT NULL,
+         files text,
+         error text,
+         finished_at integer
+       );`,
+    );
+  }
+
+  get(id: string): StoredJob | undefined {
+    const row = this.#db
+      .prepare('SELECT status, files, error FROM jobs WHERE id = $id;')
+      .get({$id: id});
+    return (
+      row && {
+        status: row.status as StoredJob['status'],
+        ...(row.files !== null && {
+          files: JSON.parse(row.files as string) as string | string[],
+        }),
+        ...(row.error !== null && {error: row.error as string}),
+      }
+    );
+  }
+
+  /*
+   * Replaces the previous run of the same job, if there was one.
+   */
+  start(id: string, request: DownloadRequest, attempts = 1): void {
+    this.#db
+      .prepare(
+        `INSERT OR REPLACE INTO jobs (id, request, status, attempts)
+         VALUES ($id, $request, 'Pending', $attempts);`,
+      )
+      .run({$id: id, $request: JSON.stringify(request), $attempts: attempts});
+  }
+
+  finish(id: string, files: string | string[]): void {
+    this.#db
+      .prepare(
+        `UPDATE jobs SET status = 'Done', files = $files, finished_at = $now
+         WHERE id = $id;`,
+      )
+      .run({$id: id, $files: JSON.stringify(files), $now: Date.now()});
+  }
+
+  fail(id: string, error: string): void {
+    this.#db
+      .prepare(
+        `UPDATE jobs SET status = 'Failed', error = $error, finished_at = $now
+         WHERE id = $id;`,
+      )
+      .run({$id: id, $error: error, $now: Date.now()});
+  }
+
+  /*
+   * The job a previous process left unfinished. There is never more than one,
+   * because only one runs at a time.
+   */
+  interrupted(): InterruptedJob | undefined {
+    const row = this.#db
+      .prepare(
+        "SELECT id, request, attempts FROM jobs WHERE status = 'Pending';",
+      )
+      .get();
+    return (
+      row && {
+        id: row.id as string,
+        request: JSON.parse(row.request as string) as DownloadRequest,
+        attempts: row.attempts as number,
+      }
+    );
+  }
+
+  /*
+   * Takes back the attempt of the running job.
+   */
+  forgiveAttempt(): void {
+    this.#db.exec(
+      "UPDATE jobs SET attempts = attempts - 1 WHERE status = 'Pending';",
+    );
+  }
+
+  finishedBefore(time: number): string[] {
+    return this.#db
+      .prepare('SELECT id FROM jobs WHERE finished_at < $time;')
+      .all({$time: time})
+      .map(({id}) => id as string);
+  }
+
+  delete(id: string): void {
+    this.#db.prepare('DELETE FROM jobs WHERE id = $id;').run({$id: id});
+  }
+
+  close(): void {
+    this.#db.close();
+  }
+}

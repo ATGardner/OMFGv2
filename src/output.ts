@@ -1,4 +1,4 @@
-import {basename, dirname, resolve} from 'path';
+import {basename, dirname, join, resolve} from 'path';
 import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
 import {getLogger} from './utils/logging.ts';
@@ -37,7 +37,7 @@ function toDownloadUrl(file: string): string {
 
 /*
  * `result` only holds file names once the job is Done: while it runs it is the
- * estimated milliseconds left, and a failed job puts its Error there. An array
+ * estimated milliseconds left, and a failed job puts the reason there. An array
  * is the `Both` output type, where MultiPackager returns one name per packager.
  */
 export function toDownloadUrls(
@@ -106,20 +106,25 @@ export function createOutputRouter({
     `${downloadPath}/:id/:file`,
     limiter,
     ({params: {id, file}}, res) => {
+      if (!/^[0-9a-f]{32}$/.test(id)) {
+        res.sendStatus(404);
+        return;
+      }
+
       /*
-       * `root` is what makes the parameters safe. send() resolves the name inside
-       * it and answers 403 for anything that climbs out, so an encoded `../` —
-       * which Express hands over decoded, as a name with a slash in it — is a
-       * refusal rather than a read of the filesystem.
+       * The job database sits beside the job folders, so only a folder that a
+       * job could have made is served from. Inside it, `root` is what makes the
+       * name safe: send() answers 403 for anything that climbs out, and Express
+       * hands an encoded `../` over decoded.
        *
        * The name doubles as the download name: `output/` holds nothing but
        * packaged results, and the packager already named them for the route,
        * source and zoom range they came from.
        */
       res.download(
-        `${id}/${file}`,
         file,
-        {root, dotfiles: 'deny'},
+        file,
+        {root: join(root, id), dotfiles: 'deny'},
         (error?: Error) => {
           if (!error) {
             return;
