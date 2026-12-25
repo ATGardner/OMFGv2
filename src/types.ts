@@ -84,7 +84,8 @@ export interface TileCounts {
 /*
  * One entry of src/tileSources/sources.json. `compress` selects `JPEGSource`
  * over a plain `WMTSSource`; `quality` is the JPEG quality that source is
- * re-encoded at, defaulting to 50 when the entry omits it.
+ * re-encoded at, defaulting to 50 when the entry omits it. A `disabled` source
+ * stays in the file but cannot be used.
  */
 export interface SourceDescriptor {
   Name: string;
@@ -95,4 +96,5 @@ export interface SourceDescriptor {
   type: string;
   compress?: boolean;
   quality?: number;
+  disabled?: boolean;
 }

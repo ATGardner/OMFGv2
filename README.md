@@ -147,11 +147,11 @@ For the default `WMTS` source type, `sourceName` is one of:
 | `Calopo USGS 7.5'` | 0-16 |
 | `CalTopo MapBuilder Topo` | 5-16 |
 | `USA Topo Maps` | 0-15 |
-| `NZ Topo50` | 0-20 |
-| `NZ Topo250` | 0-20 |
 | `freizeitkarte` | 0-20 |
 
 They are defined in [`sources.json`](src/tileSources/sources.json), with the attribution that goes into the map. Zoom levels outside a source's range are not checked, and their tiles will be missing.
+
+A source with `"disabled": true` in that file cannot be used. `NZ Topo50` and `NZ Topo250` are disabled for now, because they need an API key.
 
 On the command line you can also use tiles you already have, through `sourceFile`: an `.mbtiles` file with `MB`, or a folder of `{zoom}/{x}/{y}.png` files with `FS`.
 
