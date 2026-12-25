@@ -97,6 +97,10 @@ Some things differ from the command line:
 - An upload can have up to 10 files.
 - A job that needs more than `MAX_TILES` tiles fails before it downloads any.
 
+### List the tile sources
+
+`GET /sources` answers with the `name`, `minZoom`, `maxZoom` and `attribution` of every source that can be used.
+
 ### Follow a job
 
 `GET /queue/:id` answers with:
@@ -145,7 +149,7 @@ For the default `WMTS` source type, `sourceName` is one of:
 | `Israel Hiking Map, en` | 7-16 |
 | `USGS Topo` (United States) | 0-16 |
 
-They are defined in [`sources.json`](src/tileSources/sources.json), with the attribution that goes into the map. Zoom levels outside a source's range are not checked, and their tiles will be missing.
+They are defined in [`sources.json`](src/tileSources/sources.json), with the attribution that goes into the map. A job that asks for zoom levels outside the source's range is refused.
 
 The terms of the providers, as of December 2026:
 

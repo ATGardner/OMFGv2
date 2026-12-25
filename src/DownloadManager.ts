@@ -256,6 +256,8 @@ export default class DownloadManager {
     const tileSource = getTileSource(
       sourceType,
       sourceName ?? sourceFile ?? '',
+      minZoom,
+      maxZoom,
     );
     if (!tileSource) {
       throw new Error(`Unknown source type "${sourceType}"`);

@@ -14,6 +14,7 @@ import {
   stopMetricsServer,
 } from './src/metrics.ts';
 import {createOutputRouter, toDownloadUrls} from './src/output.ts';
+import {listSources} from './src/tileSources/index.ts';
 import {parseUpload} from './src/upload.ts';
 import {errorLogger, getLogger, requestLogger} from './src/utils/logging.ts';
 
@@ -85,6 +86,10 @@ app.post(
     res.status(202).send({id});
   },
 );
+
+app.get('/sources', (req, res) => {
+  res.send(listSources());
+});
 
 app.get('/queue/:id', ({params: {id}}, res) => {
   const {code, status, result, tiles} = downloadManager.getJobStatus(id);
