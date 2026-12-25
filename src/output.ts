@@ -1,4 +1,4 @@
-import {basename, dirname, join, resolve} from 'path';
+import {basename, dirname, resolve} from 'path';
 import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
 import {getLogger} from './utils/logging.ts';
@@ -106,25 +106,26 @@ export function createOutputRouter({
     `${downloadPath}/:id/:file`,
     limiter,
     ({params: {id, file}}, res) => {
-      if (!/^[0-9a-f]{32}$/.test(id)) {
+      /*
+       * The job database sits beside the job folders, so only a plain name
+       * inside a folder that a job could have made is served. `root` below is
+       * the second line of defence: send() answers 403 for anything that climbs
+       * out of it.
+       */
+      if (!/^[0-9a-f]{32}$/.test(id) || basename(file) !== file) {
         res.sendStatus(404);
         return;
       }
 
       /*
-       * The job database sits beside the job folders, so only a folder that a
-       * job could have made is served from. Inside it, `root` is what makes the
-       * name safe: send() answers 403 for anything that climbs out, and Express
-       * hands an encoded `../` over decoded.
-       *
        * The name doubles as the download name: `output/` holds nothing but
        * packaged results, and the packager already named them for the route,
        * source and zoom range they came from.
        */
       res.download(
+        `${id}/${file}`,
         file,
-        file,
-        {root: join(root, id), dotfiles: 'deny'},
+        {root, dotfiles: 'deny'},
         (error?: Error) => {
           if (!error) {
             return;
