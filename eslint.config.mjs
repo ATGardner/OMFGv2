@@ -135,4 +135,13 @@ export default tseslint.config(
       'prefer-rest-params': 'warn',
     },
   },
+  {
+    // The web form is plain JavaScript that runs in the browser.
+    files: ['public/**/*.js'],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      parserOptions: {projectService: false},
+      globals: globals.browser,
+    },
+  },
 );

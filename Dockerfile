@@ -27,6 +27,7 @@ RUN cd /service; npm ci --omit=dev
 # is test/ or any of the lint and compiler config.
 COPY --chown=omfg:omfg index.ts cli.ts arguments.ts /service/
 COPY --chown=omfg:omfg src /service/src/
+COPY --chown=omfg:omfg public /service/public/
 
 WORKDIR /service
 

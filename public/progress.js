@@ -1,0 +1,39 @@
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+/**
+ * How long to wait before asking about a job again: rarely while a lot of time
+ * is left, and more often towards the end.
+ *
+ * @param {number | null} timeLeft the server's estimate in milliseconds
+ * @returns {number}
+ */
+export function pollDelay(timeLeft) {
+  return Math.min(Math.max((timeLeft ?? 0) / 4, 2 * SECOND), 30 * SECOND);
+}
+
+/**
+ * @param {number | null} timeLeft the server's estimate in milliseconds
+ * @returns {string}
+ */
+export function describeTimeLeft(timeLeft) {
+  if (timeLeft === null) {
+    return 'Working out how long it will take.';
+  }
+
+  // Every tile is in, and what remains is not part of the estimate.
+  if (timeLeft <= 0) {
+    return 'Packing the files.';
+  }
+
+  if (timeLeft < MINUTE) {
+    return 'Less than a minute left.';
+  }
+
+  const minutes = Math.round(timeLeft / MINUTE);
+  if (minutes < 60) {
+    return `About ${minutes} min left.`;
+  }
+
+  return `About ${Math.floor(minutes / 60)} h ${minutes % 60} min left.`;
+}
