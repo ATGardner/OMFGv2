@@ -10,11 +10,6 @@ export default class MultiPackager implements Packager {
     this.packagers = Packagers.map((P) => new P(fileName));
   }
 
-  get id(): string {
-    const [first] = this.fileName;
-    return `Multi_${first}`;
-  }
-
   get fileName(): string[] {
     return this.packagers.flatMap((p) => p.fileName);
   }

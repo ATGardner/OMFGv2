@@ -1,4 +1,4 @@
-import {basename, resolve} from 'path';
+import {basename, dirname, resolve} from 'path';
 import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
 import {getLogger} from './utils/logging.ts';
@@ -7,7 +7,7 @@ const logger = getLogger('output');
 
 /*
  * Relative, like every path this app writes: the packagers build
- * `output/<name>.zip` against the process's cwd — /service in the image — and
+ * `output/<job id>/<name>.zip` against the process's cwd — /service in the image — and
  * the chart mounts the output volume there. Kept beside the route that serves
  * it so the two cannot drift onto different directories.
  */
@@ -26,12 +26,13 @@ export interface OutputOptions {
 
 /*
  * What a client should follow, given what a packager returned. `close` hands
- * back a filesystem path — `output/relation-282071 - OpenStreetMap - 10-12 -
- * Orux.zip` — which is worth nothing to anyone outside this process, and whose
+ * back a filesystem path — `output/<job id>/relation-282071 - OpenStreetMap -
+ * 10-12 - Orux.zip` — which is worth nothing to anyone outside this process, and whose
  * spaces make it an invalid URL besides.
  */
 function toDownloadUrl(file: string): string {
-  return `${downloadPath}/${encodeURIComponent(basename(file))}`;
+  const id = basename(dirname(file));
+  return `${downloadPath}/${id}/${encodeURIComponent(basename(file))}`;
 }
 
 /*
@@ -56,9 +57,9 @@ export function toDownloadUrls(
  * the tests can serve a temp directory instead of whatever the working
  * directory happens to hold.
  *
- * Keyed on the file name rather than the job id: a job's entry is not the
- * file's owner — the same packaged zip stays downloadable across restarts and
- * long after the job that produced it has left the table.
+ * The id in the path names a folder and is never looked up in the job table, so
+ * a packaged zip stays downloadable across restarts and long after the job that
+ * produced it has left the table.
  */
 export function createOutputRouter({
   dir = outputDir,
@@ -98,15 +99,15 @@ export function createOutputRouter({
 
   /*
    * The parameter type is spelled out because the middleware costs Express its
-   * inference: with a second handler in the call, `:file` widens to
-   * `string | string[]` rather than the string the path describes.
+   * inference: with a second handler in the call, both widen to
+   * `string | string[]` rather than the strings the path describes.
    */
-  router.get<{file: string}>(
-    `${downloadPath}/:file`,
+  router.get<{id: string; file: string}>(
+    `${downloadPath}/:id/:file`,
     limiter,
-    ({params: {file}}, res) => {
+    ({params: {id, file}}, res) => {
       /*
-       * `root` is what makes the parameter safe. send() resolves the name inside
+       * `root` is what makes the parameters safe. send() resolves the name inside
        * it and answers 403 for anything that climbs out, so an encoded `../` —
        * which Express hands over decoded, as a name with a slash in it — is a
        * refusal rather than a read of the filesystem.
@@ -115,32 +116,37 @@ export function createOutputRouter({
        * packaged results, and the packager already named them for the route,
        * source and zoom range they came from.
        */
-      res.download(file, file, {root, dotfiles: 'deny'}, (error?: Error) => {
-        if (!error) {
-          return;
-        }
+      res.download(
+        `${id}/${file}`,
+        file,
+        {root, dotfiles: 'deny'},
+        (error?: Error) => {
+          if (!error) {
+            return;
+          }
 
-        /*
-         * A file that is missing or out of bounds fails before anything is
-         * written, and send() puts the status it wanted on the error. Failing
-         * part-way through a multi-megabyte zip is the other case: the 200 is
-         * already on the wire, so the only honest end is a broken connection —
-         * a client that gets one knows its copy is short, where a 500 appended
-         * to the body would leave it looking complete.
-         */
-        const {status = 500} = error as Error & {status?: number};
-        if (res.headersSent) {
-          logger.warn(`Download of ${file} failed mid-stream`, error);
-          res.destroy();
-          return;
-        }
+          /*
+           * A file that is missing or out of bounds fails before anything is
+           * written, and send() puts the status it wanted on the error. Failing
+           * part-way through a multi-megabyte zip is the other case: the 200 is
+           * already on the wire, so the only honest end is a broken connection —
+           * a client that gets one knows its copy is short, where a 500 appended
+           * to the body would leave it looking complete.
+           */
+          const {status = 500} = error as Error & {status?: number};
+          if (res.headersSent) {
+            logger.warn(`Download of ${file} failed mid-stream`, error);
+            res.destroy();
+            return;
+          }
 
-        if (status >= 500) {
-          logger.error(`Could not serve ${file}`, error);
-        }
+          if (status >= 500) {
+            logger.error(`Could not serve ${file}`, error);
+          }
 
-        res.sendStatus(status);
-      });
+          res.sendStatus(status);
+        },
+      );
     },
   );
 

@@ -47,8 +47,6 @@ export interface TileSource {
 }
 
 export interface Packager {
-  readonly id: string;
-
   /*
    * One name per file written — an array only for `MultiPackager`, which
    * fronts several.

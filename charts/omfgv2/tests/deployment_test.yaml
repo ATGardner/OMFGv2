@@ -149,7 +149,7 @@ tests:
 
   # The paths are a contract with the app, which builds both relative to the
   # image's WORKDIR: `cache/<source>` for tiles and `output/` for the packaged
-  # zip that GET /output/:file then serves.
+  # zip that GET /output/:id/:file then serves.
   - it: mounts the cache claim it provisions
     set:
       persistence.cache.enabled: true

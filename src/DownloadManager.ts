@@ -5,6 +5,7 @@ import {getPackager} from './packagers/index.ts';
 import {getRouteSource} from './routeSources/index.ts';
 import {getTileSource} from './tileSources/index.ts';
 import type {JobState} from './types.ts';
+import {generateId} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
 
 const logger = getLogger('downloadManager');
@@ -20,6 +21,13 @@ export interface DownloadRequest {
   maxZoom: number;
   outputType: string;
   outputFile?: string;
+
+  /*
+   * Writes to `output/<job id>/`, so that two jobs whose files share a name
+   * cannot overwrite each other, and `outputFile` is then only a name. Set for
+   * the API. The CLI leaves it out and writes exactly where it was told to.
+   */
+  ownFolder?: boolean;
 }
 
 export interface JobStatus {
@@ -28,7 +36,7 @@ export interface JobStatus {
   result?: unknown;
 }
 
-function generateOutputFile(
+function generateOutputName(
   [firstInput]: string[],
   sourceName: string,
   minZoom: number,
@@ -36,7 +44,7 @@ function generateOutputFile(
 ): string {
   const ext = extname(firstInput);
   const fileName = basename(firstInput, ext);
-  return join('output', `${fileName} - ${sourceName} - ${minZoom}-${maxZoom}`);
+  return `${fileName} - ${sourceName} - ${minZoom}-${maxZoom}`;
 }
 
 class DownloadManager {
@@ -100,6 +108,7 @@ class DownloadManager {
     maxZoom,
     outputType,
     outputFile,
+    ownFolder = false,
   }: DownloadRequest): string {
     if (this.downloading) {
       /*
@@ -127,16 +136,33 @@ class DownloadManager {
      * `inputFiles` — the parameter it sits beside — and so threw on the OSM
      * relation path, which has none.
      */
-    const output =
+    const name =
       outputFile ??
-      generateOutputFile(
+      generateOutputName(
         inputFiles ?? [`relation-${relationId}`],
         sourceName ?? sourceType,
         minZoom,
         maxZoom,
       );
-    const packager = getPackager(outputType, output);
+    /*
+     * Worked out before the packager exists, because opening it creates the
+     * file, and the id is part of where that file goes.
+     */
+    const id = generateId(
+      routeSource.id,
+      tileSource.id,
+      outputType,
+      name,
+      minZoom,
+      maxZoom,
+    );
+    const defaultFolder = ownFolder ? join('output', id) : 'output';
+    const packager = getPackager(
+      outputType,
+      ownFolder || !outputFile ? join(defaultFolder, name) : outputFile,
+    );
     const job = new DownloadJob(
+      id,
       routeSource,
       tileSource,
       packager,

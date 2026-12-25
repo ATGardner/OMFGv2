@@ -1,6 +1,7 @@
 import express, {type ErrorRequestHandler} from 'express';
-import {getParser, toDownloadRequest} from './arguments.ts';
+import {parseHttpRequest} from './arguments.ts';
 import downloadManager from './src/DownloadManager.ts';
+import {BadRequestError} from './src/errors.ts';
 import {
   beginDraining,
   createHealthRouter,
@@ -42,10 +43,7 @@ app.use(metricsMiddleware);
  * with arguments `next` does not take.
  */
 app.post('/downloadTiles', async (req, res) => {
-  const argv = await getParser()
-    .config(req.body as Record<string, unknown>)
-    .exitProcess(false).argv;
-  const id = downloadManager.startDownload(toDownloadRequest(argv));
+  const id = downloadManager.startDownload(await parseHttpRequest(req.body));
   res.status(202).send({id});
 });
 
@@ -65,7 +63,7 @@ app.get('/queue/:id', ({params: {id}}, res) => {
 /*
  * After the routes above rather than beside the health router, on purpose:
  * downloads belong in the request log and in the metrics histogram, and the
- * route pattern `/output/:file` keeps that a single series.
+ * route pattern `/output/:id/:file` keeps that a single series.
  */
 app.use(createOutputRouter());
 
@@ -77,7 +75,8 @@ const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
     return;
   }
 
-  res.status(500).send(String(error));
+  const status = error instanceof BadRequestError ? error.status : 500;
+  res.status(status).send(String(error));
 };
 
 app.use(errorHandler);
