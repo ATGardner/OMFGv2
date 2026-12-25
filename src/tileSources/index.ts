@@ -25,9 +25,49 @@ export function findSource(
   return descriptor;
 }
 
+/*
+ * The part of the list that a client may see. The addresses are left out,
+ * because they can have an API key in them.
+ */
+export interface SourceSummary {
+  name: string;
+  minZoom: number;
+  maxZoom: number;
+  attribution: string;
+}
+
+export function listSources(descriptors = sources): SourceSummary[] {
+  return descriptors
+    .filter(({disabled}) => !disabled)
+    .map(({Name, minZoom, maxZoom, attribution}) => ({
+      name: Name,
+      minZoom,
+      maxZoom,
+      attribution,
+    }));
+}
+
+/*
+ * Without this, the levels that the source does not have would only show up as
+ * tiles missing from the map.
+ */
+export function checkZoom(
+  {Name, minZoom, maxZoom}: SourceDescriptor,
+  requestedMin: number,
+  requestedMax: number,
+): void {
+  if (requestedMin < minZoom || requestedMax > maxZoom) {
+    throw new BadRequestError(
+      `WMTS source "${Name}" only has zoom levels ${minZoom} to ${maxZoom}`,
+    );
+  }
+}
+
 export function getTileSource(
   sourceType: string,
   source: string,
+  minZoom: number,
+  maxZoom: number,
 ): TileSource | undefined {
   switch (sourceType) {
     case 'MB':
@@ -36,6 +76,7 @@ export function getTileSource(
       return new FSSource(source);
     case 'WMTS': {
       const sourceDescriptor = findSource(sources, source);
+      checkZoom(sourceDescriptor, minZoom, maxZoom);
       return sourceDescriptor.compress
         ? new JPEGSource(sourceDescriptor)
         : new WMTSSource(sourceDescriptor);
