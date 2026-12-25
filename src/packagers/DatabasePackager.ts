@@ -27,10 +27,6 @@ export default abstract class DatabasePackager implements Packager {
     this.batch = new WriteBatch(this.db);
   }
 
-  get id(): string {
-    return `DB_${this.fileName}`;
-  }
-
   /*
    * `source` is only read by `MBTilesPackager`, which copies the tile source's
    * attribution and image format into its metadata table.
@@ -65,7 +61,7 @@ export default abstract class DatabasePackager implements Packager {
       : '';
     const createdAt = `${new Date().toISOString()}${EOL}`;
     const copyright = `${COPYRIGHT}${tiles}${route}${createdAt}`;
-    return zip(this.fileName, copyright, type);
+    return await zip(this.fileName, copyright, type);
   }
 
   abstract close(

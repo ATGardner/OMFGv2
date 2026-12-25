@@ -1,5 +1,6 @@
 import parser from 'yargs/yargs';
 import type {DownloadRequest} from './src/DownloadManager.ts';
+import {BadRequestError} from './src/errors.ts';
 
 export const sourceTypes = ['MB', 'FS', 'WMTS'] as const;
 export const outputTypes = ['MBTiles', 'BCNav', 'Both'] as const;
@@ -121,4 +122,58 @@ export function toDownloadRequest(argv: ParsedArguments): DownloadRequest {
     outputType: argv.outputType,
     outputFile: argv.outputFile,
   };
+}
+
+/*
+ * A name rather than a path. Both separators are refused whatever the platform,
+ * and a leading dot covers `.` and `..` as well as the dotfiles that the
+ * download route would refuse to serve.
+ */
+function isPlainName(name: unknown): boolean {
+  return typeof name === 'string' && /^[^./\\\0][^/\\\0]*$/.test(name);
+}
+
+/*
+ * The HTTP counterpart of `toDownloadRequest`. The same options are safe from
+ * the command line, where they run as whoever typed them, but a client of the
+ * API must not get to choose which of the server's files are read or written.
+ *
+ * Checked after parsing, so that an alias (`of`, `output-file`) cannot slip an
+ * option past. `extends` is the exception: yargs acts on it while parsing, by
+ * loading the file or module it names.
+ */
+export async function parseHttpRequest(
+  body: unknown,
+): Promise<DownloadRequest> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new BadRequestError('The request body must be a JSON object');
+  }
+
+  if (Object.hasOwn(body, 'extends')) {
+    throw new BadRequestError('extends is not supported over HTTP');
+  }
+
+  const argv = await getParser()
+    .config(body as Record<string, unknown>)
+    .exitProcess(false).argv;
+  const request = toDownloadRequest(argv);
+  if (request.inputFiles) {
+    throw new BadRequestError(
+      'inputFiles is not supported over HTTP, use relationId',
+    );
+  }
+
+  // The other source types read their tiles from a path on this machine.
+  if (request.sourceType !== 'WMTS' || request.sourceFile) {
+    throw new BadRequestError('Only WMTS sources are supported over HTTP');
+  }
+
+  if (
+    typeof request.outputFile !== 'undefined' &&
+    !isPlainName(request.outputFile)
+  ) {
+    throw new BadRequestError('outputFile must be a plain file name');
+  }
+
+  return {...request, ownFolder: true};
 }

@@ -1,11 +1,7 @@
 import type {FeatureCollection, Geometry} from 'geojson';
 import {observeJobTiles, observeTileProcessed} from './metrics.ts';
 import type {JobState, Packager, RouteSource, TileSource} from './types.ts';
-import {
-  coordinates2Tiles,
-  extractCoordinates,
-  generateId,
-} from './utils/index.ts';
+import {coordinates2Tiles, extractCoordinates} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
 import type Tile from './utils/Tile.ts';
 
@@ -102,19 +98,14 @@ export default class DownloadJob {
   private counters?: Counters;
 
   constructor(
+    id: string,
     routeSource: RouteSource,
     tileSource: TileSource,
     packager: Packager,
     minZoom: number,
     maxZoom: number,
   ) {
-    this.id = generateId(
-      routeSource.id,
-      tileSource.id,
-      packager.id,
-      minZoom,
-      maxZoom,
-    );
+    this.id = id;
     this.routeSource = routeSource;
     this.tileSource = tileSource;
     this.packager = packager;

@@ -15,10 +15,6 @@ export default class MBTilesPackager extends DatabasePackager {
     super(format({name: fileName, ext: '.mbtiles'}));
   }
 
-  override get id(): string {
-    return `MBTiles_${super.id}`;
-  }
-
   override init(source?: TileSource): void {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS tiles (tile_column integer, tile_row integer, zoom_level integer, tile_data blob, PRIMARY KEY (tile_column, tile_row, zoom_level));',

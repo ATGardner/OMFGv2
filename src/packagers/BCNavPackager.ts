@@ -12,10 +12,6 @@ export default class BCNavPackager extends DatabasePackager {
     super(format({name: fileName, ext: '.sqlitedb'}));
   }
 
-  override get id(): string {
-    return `BCNav_${super.id}`;
-  }
-
   override init(): void {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS tiles (x int, y int, z int, s int, image blob, PRIMARY KEY (x,y,z,s));',

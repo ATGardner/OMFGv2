@@ -17,3 +17,13 @@
 export class NotFoundError extends Error {
   name = 'NotFoundError';
 }
+
+/*
+ * The request itself is wrong, and sending it again unchanged cannot help.
+ * `status` is what the error handler in index.ts answers with.
+ */
+export class BadRequestError extends Error {
+  name = 'BadRequestError';
+
+  readonly status = 400;
+}

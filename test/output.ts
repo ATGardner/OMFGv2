@@ -19,6 +19,7 @@ let outside = '';
 
 // The name a packager really produces: spaces, dashes and all.
 const packaged = 'relation-282071 - OpenStreetMap - 10-12 - Orux.zip';
+const id = 'f1d2c3b4a59687706152433425160718';
 const contents = 'PK not really a zip';
 
 async function get(path: string): Promise<Response> {
@@ -40,8 +41,8 @@ describe('Output', () => {
   before(async () => {
     outside = await mkdtemp(join(tmpdir(), 'omfg-output-'));
     dir = join(outside, 'output');
-    await mkdir(dir);
-    await writeFile(join(dir, packaged), contents);
+    await mkdir(join(dir, id), {recursive: true});
+    await writeFile(join(dir, id, packaged), contents);
     // Outside the served root, and named in the traversal case below.
     await writeFile(join(outside, 'secret.txt'), 'not yours');
   });
@@ -50,9 +51,11 @@ describe('Output', () => {
     await rm(outside, {recursive: true, force: true});
   });
 
-  describe('GET /output/:file', () => {
+  describe('GET /output/:id/:file', () => {
     it('serves a packaged file as an attachment under its own name', async () => {
-      const response = await get(`/output/${encodeURIComponent(packaged)}`);
+      const response = await get(
+        `/output/${id}/${encodeURIComponent(packaged)}`,
+      );
       assert.equal(response.status, 200);
       assert.equal(
         response.headers.get('content-disposition'),
@@ -62,7 +65,7 @@ describe('Output', () => {
     });
 
     it('is a 404 for a name nothing produced', async () => {
-      const response = await get('/output/nothing.zip');
+      const response = await get(`/output/${id}/nothing.zip`);
       assert.equal(response.status, 404);
     });
 
@@ -72,30 +75,42 @@ describe('Output', () => {
      * without it this is a read of any file the process can open.
      */
     it('refuses a name that climbs out of the output directory', async () => {
-      const response = await get('/output/..%2Fsecret.txt');
-      assert.equal(response.status, 403);
-      assert.doesNotMatch(await response.text(), /not yours/);
+      const paths = [
+        `/output/${id}/..%2F..%2Fsecret.txt`,
+        '/output/%2E%2E%2F/secret.txt',
+        '/output/..%2Foutput%2F../secret.txt',
+      ];
+      const responses = await Promise.all(paths.map(get));
+      const bodies = await Promise.all(responses.map((r) => r.text()));
+      for (const {status, url} of responses) {
+        assert.ok([403, 404].includes(status), url);
+      }
+
+      assert.doesNotMatch(bodies.join(), /not yours/);
     });
 
     // `dotfiles: 'deny'` — a 403 rather than the 404 an ordinary miss gets.
     it('refuses a dotfile', async () => {
-      const response = await get('/output/.hidden');
+      const response = await get(`/output/${id}/.hidden`);
       assert.equal(response.status, 403);
     });
   });
 
   describe('toDownloadUrls', () => {
-    it('encodes the base name of the packager path', () => {
-      assert.deepEqual(toDownloadUrls('Done', `output/${packaged}`), [
-        `/output/${encodeURIComponent(packaged)}`,
+    it('keeps the job folder and encodes the file name', () => {
+      assert.deepEqual(toDownloadUrls('Done', `output/${id}/${packaged}`), [
+        `/output/${id}/${encodeURIComponent(packaged)}`,
       ]);
     });
 
     // The `Both` output type, where MultiPackager returns one name per packager.
     it('maps every file of a multi-packager job', () => {
       assert.deepEqual(
-        toDownloadUrls('Done', ['output/a - Orux.zip', 'output/a - BCNav.zip']),
-        ['/output/a%20-%20Orux.zip', '/output/a%20-%20BCNav.zip'],
+        toDownloadUrls('Done', [
+          'output/1/a - Orux.zip',
+          'output/1/a - BCNav.zip',
+        ]),
+        ['/output/1/a%20-%20Orux.zip', '/output/1/a%20-%20BCNav.zip'],
       );
     });
 
