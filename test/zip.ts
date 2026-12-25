@@ -5,7 +5,7 @@ import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, before, describe, it} from 'node:test';
-import JSZip from 'jszip';
+import {ZipBuffer} from 'node:zlib';
 import {zip} from '../src/utils/index.ts';
 
 const copyright = 'Tiles Source: © somebody';
@@ -29,17 +29,13 @@ describe('zip', () => {
     const zipFileName = await zip(fileName, copyright, 'Orux');
     assert.equal(zipFileName, join(dir, 'map - Orux.zip'));
     assert.ok(!existsSync(fileName));
-    const archive = await JSZip.loadAsync(await readFile(zipFileName));
-    assert.deepEqual(
-      await archive.file('map.mbtiles')?.async('nodebuffer'),
-      data,
-    );
+    const archive = new ZipBuffer(await readFile(zipFileName));
+    assert.deepEqual(await archive.get('map.mbtiles').content(), data);
     assert.equal(
-      await archive.file('copyright.txt')?.async('string'),
+      String(await archive.get('copyright.txt').content()),
       copyright,
     );
-    const {comment} = archive as unknown as {comment: string};
-    assert.equal(comment, copyright);
+    assert.equal(archive.comment, copyright);
   });
 
   it('fails when the file is not there', async () => {

@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after, describe, it} from 'node:test';
-import JSZip from 'jszip';
+import {ZipBuffer} from 'node:zlib';
 import MBTilesPackager from '../src/packagers/MBTilesPackager.ts';
 import Tile from '../src/utils/Tile.ts';
 
@@ -30,8 +30,8 @@ describe('MBTilesPackager', () => {
       packager.addTile(new Tile(0, 0, zoom), data);
     }
 
-    const archive = await JSZip.loadAsync(readFileSync(await packager.close()));
-    const content = await archive.file(`${name}.mbtiles`)!.async('nodebuffer');
+    const archive = new ZipBuffer(readFileSync(await packager.close()));
+    const content = await archive.get(`${name}.mbtiles`).content();
     writeFileSync(packager.fileName, content);
     const db = new DatabaseSync(packager.fileName);
     try {

@@ -1,8 +1,8 @@
 import {extname} from 'path';
+import {ZipBuffer} from 'zlib';
 import {gpx, kml, tcx} from '@tmcw/togeojson';
 import {DOMParser} from '@xmldom/xmldom';
 import type {FeatureCollection, Geometry} from 'geojson';
-import JSZip from 'jszip';
 import {BadRequestError} from '../errors.ts';
 import {type GeoJsonInput, extractCoordinates} from '../utils/index.ts';
 
@@ -29,31 +29,21 @@ function parseXml(text: string) {
 }
 
 async function readKmlFromKmz(data: Uint8Array): Promise<string> {
-  const zip = await JSZip.loadAsync(data);
-  const [entry] = zip.file(/\.kml$/i);
+  const entry = [...new ZipBuffer(data).values()].find(
+    ({isFile, name}) => isFile && /\.kml$/i.test(name),
+  );
   if (!entry) {
     throw new Error('there is no .kml file inside');
   }
 
-  return await new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const stream = entry.nodeStream();
-    stream.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_UNZIPPED_BYTES) {
-        stream.pause();
-        reject(new Error('it is too large once unzipped'));
-        return;
-      }
+  // Goes by the size that the zip declares, and content beyond that is an error.
+  if (entry.size > MAX_UNZIPPED_BYTES) {
+    throw new Error('it is too large once unzipped');
+  }
 
-      chunks.push(chunk);
-    });
-    stream.on('error', reject);
-    stream.on('end', () => {
-      resolve(new TextDecoder().decode(Buffer.concat(chunks)));
-    });
-  });
+  return new TextDecoder().decode(
+    await entry.content({maxSize: MAX_UNZIPPED_BYTES}),
+  );
 }
 
 function toFeatureCollection(json: GeoJsonInput): Route {
