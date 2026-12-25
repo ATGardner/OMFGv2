@@ -21,7 +21,8 @@ export interface InterruptedJob {
 /*
  * What has to outlive the process: which jobs there are, what was asked for,
  * and how each one ended. Progress is not in here, because a job that is
- * interrupted starts over.
+ * interrupted starts over. The request, which can include an uploaded route, is
+ * dropped once the job has ended.
  *
  * In memory unless given a file, which is what the CLI and the tests want.
  */
@@ -85,7 +86,7 @@ export default class JobStore {
   finish(id: string, files: string | string[], tiles: TileCounts): void {
     this.#db
       .prepare(
-        `UPDATE jobs SET status = 'Done', files = $files, tiles = $tiles, finished_at = $now
+        `UPDATE jobs SET status = 'Done', request = '{}', files = $files, tiles = $tiles, finished_at = $now
          WHERE id = $id;`,
       )
       .run({
@@ -99,7 +100,7 @@ export default class JobStore {
   fail(id: string, error: string): void {
     this.#db
       .prepare(
-        `UPDATE jobs SET status = 'Failed', error = $error, finished_at = $now
+        `UPDATE jobs SET status = 'Failed', request = '{}', error = $error, finished_at = $now
          WHERE id = $id;`,
       )
       .run({$id: id, $error: error, $now: Date.now()});

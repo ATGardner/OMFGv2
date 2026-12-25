@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {basename, dirname, join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {after, afterEach, before, beforeEach, describe, it} from 'node:test';
 import DownloadManager, {type DownloadRequest} from '../src/DownloadManager.ts';
 import JobStore from '../src/JobStore.ts';
+import type {UploadedRoute} from '../src/routeSources/uploadSource.ts';
 
 const request: DownloadRequest = {
   inputFiles: ['route.gpx'],
@@ -16,6 +17,19 @@ const request: DownloadRequest = {
   maxZoom: 10,
   outputType: 'MBTiles',
   ownFolder: true,
+};
+const route: UploadedRoute = {
+  name: 'track',
+  geoJson: {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: {type: 'Point', coordinates: [34.98, 32.1]},
+      },
+    ],
+  },
 };
 const id = 'f1d2c3b4a59687706152433425160718';
 const cwd = process.cwd();
@@ -103,6 +117,40 @@ describe('Job persistence', () => {
     assert.ok(existsSync(file));
     assert.ok(!existsSync(`output/${id}/partial.mbtiles`));
     assert.equal(manager.getJobStatus(id).status, 'Done');
+  });
+
+  it('starts an interrupted upload over, then forgets the route', async () => {
+    const options = {...request, inputFiles: undefined};
+    store.start(id, {...options, route});
+    const manager = restart();
+    manager.resume();
+    const file = String(await manager.awaitDownload(id));
+    assert.equal(basename(file), 'track - tiles - 10-10 - Orux.zip');
+
+    const db = new DatabaseSync('output/jobs.db');
+    const row = db.prepare('SELECT request FROM jobs;').get();
+    db.close();
+    assert.equal(row?.request, '{}');
+  });
+
+  it('gives different uploads with one name their own jobs', async () => {
+    const options = {...request, inputFiles: undefined};
+    const manager = new DownloadManager({store});
+    const first = manager.startDownload({...options, route});
+    await manager.awaitDownload(first);
+    const other = {type: 'Point' as const, coordinates: [34.99, 32.1]};
+    const second = manager.startDownload({
+      ...options,
+      route: {
+        ...route,
+        geoJson: {
+          type: 'FeatureCollection',
+          features: [{type: 'Feature', properties: {}, geometry: other}],
+        },
+      },
+    });
+    await manager.awaitDownload(second);
+    assert.notEqual(first, second);
   });
 
   it('gives up on a job that was interrupted three times', () => {

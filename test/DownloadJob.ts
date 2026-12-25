@@ -13,6 +13,7 @@ function createJob(
   coordinates: Position[],
   getTileData: TileSource['getTileData'],
   type: 'MultiPoint' | 'LineString' = 'MultiPoint',
+  {maxZoom = 11, maxTiles}: {maxZoom?: number; maxTiles?: number} = {},
 ) {
   const calls: string[] = [];
   const packager: Packager = {
@@ -50,7 +51,8 @@ function createJob(
     },
     packager,
     10,
-    11,
+    maxZoom,
+    maxTiles,
   );
   return {job, calls};
 }
@@ -86,6 +88,36 @@ describe('DownloadJob', () => {
     const {job, calls} = createJob([], () => data);
     await assert.rejects(job.start(), /no coordinates/);
     assert.deepEqual(calls, []);
+  });
+
+  it('allows as many tiles as the limit and not one more', async () => {
+    const getTotal = async (maxTiles?: number) => {
+      const {job} = createJob([point], () => data, 'MultiPoint', {maxTiles});
+      return (await job.start()).tiles.total;
+    };
+    const total = await getTotal();
+    assert.equal(await getTotal(total), total);
+    await assert.rejects(getTotal(total - 1), /needs more than \d+ tiles/);
+  });
+
+  it('refuses the whole world at zoom 20 without downloading', async () => {
+    let downloads = 0;
+    const world = [];
+    for (let lat = -80; lat <= 80; lat += 1) {
+      world.push([-179, lat], [0, lat], [179, lat]);
+    }
+
+    const {job} = createJob(
+      world,
+      () => {
+        downloads += 1;
+        return data;
+      },
+      'LineString',
+      {maxZoom: 20, maxTiles: 100_000},
+    );
+    await assert.rejects(job.start(), /needs more than 100000 tiles/);
+    assert.equal(downloads, 0);
   });
 
   it('covers the whole line between two distant points', async () => {

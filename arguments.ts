@@ -1,6 +1,7 @@
 import parser from 'yargs/yargs';
 import type {DownloadRequest} from './src/DownloadManager.ts';
 import {BadRequestError} from './src/errors.ts';
+import type {UploadedRoute} from './src/routeSources/uploadSource.ts';
 
 export const sourceTypes = ['MB', 'FS', 'WMTS'] as const;
 export const outputTypes = ['MBTiles', 'BCNav', 'Both'] as const;
@@ -10,7 +11,7 @@ export const outputTypes = ['MBTiles', 'BCNav', 'Both'] as const;
  * `.` and `./yargs` are exported, so the old specifier could not resolve at
  * all under a `"type": "module"` package.
  */
-export function getParser(processArgs: string[] = []) {
+export function getParser(processArgs: string[] = [], needsRoute = true) {
   return parser(processArgs)
     .usage('Usage: $0 [options]')
     .example(
@@ -21,7 +22,7 @@ export function getParser(processArgs: string[] = []) {
       inputFiles: {
         alias: 'i',
         conflicts: 'r',
-        describe: 'An array of input gpx/kml files',
+        describe: 'An array of input gpx/kml/kmz/tcx/geojson files',
         normalize: true,
         type: 'array' as const,
       },
@@ -79,8 +80,8 @@ export function getParser(processArgs: string[] = []) {
     .help('h')
     .alias('h', 'help')
     .check(({inputFiles, relationId, minZoom, maxZoom}) => {
-      if (inputFiles === undefined && relationId === undefined) {
-        throw new Error('Either relationId or inputFiles is required');
+      if (needsRoute && inputFiles === undefined && relationId === undefined) {
+        throw new Error('Either relationId or a route file is required');
       }
 
       if (
@@ -159,6 +160,7 @@ function isPlainName(name: unknown): boolean {
  */
 export async function parseHttpRequest(
   body: unknown,
+  route?: UploadedRoute,
 ): Promise<DownloadRequest> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new BadRequestError('The request body must be a JSON object');
@@ -168,7 +170,7 @@ export async function parseHttpRequest(
     throw new BadRequestError('extends is not supported over HTTP');
   }
 
-  const argv = await getParser()
+  const argv = await getParser([], !route)
     .config(body as Record<string, unknown>)
     .exitProcess(false)
     // Instead of printing the CLI's usage to the server's log
@@ -178,8 +180,12 @@ export async function parseHttpRequest(
   const request = toDownloadRequest(argv);
   if (request.inputFiles) {
     throw new BadRequestError(
-      'inputFiles is not supported over HTTP, use relationId',
+      'inputFiles is not supported over HTTP, upload the files or use relationId',
     );
+  }
+
+  if (route && request.relationId !== undefined) {
+    throw new BadRequestError('Use either relationId or an upload, not both');
   }
 
   // The other source types read their tiles from a path on this machine.
@@ -194,5 +200,5 @@ export async function parseHttpRequest(
     throw new BadRequestError('outputFile must be a plain file name');
   }
 
-  return {...request, ownFolder: true};
+  return {...request, route, ownFolder: true};
 }

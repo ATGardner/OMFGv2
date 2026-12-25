@@ -78,6 +78,11 @@ logLevel: ""
 # server they can stay longer.
 outputTtlHours: 24
 
+# How many tiles one job may download. A job that needs more fails before it
+# downloads any. The default is roughly 1,000 km of route at zoom 16, and every
+# zoom level above that needs about four times as many.
+maxTiles: 100000
+
 # Prometheus metrics, served on their own listener separate from the API —
 # `ingress` and `httpRoute` send every path to the `http` port, so a /metrics
 # route there would publish the server's internals along with the downloader.

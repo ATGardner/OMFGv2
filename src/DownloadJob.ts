@@ -1,4 +1,5 @@
-import type {FeatureCollection, Geometry} from 'geojson';
+import {setImmediate} from 'timers/promises';
+import type {FeatureCollection, Geometry, Position} from 'geojson';
 import {observeJobTiles, observeTileProcessed} from './metrics.ts';
 import type {Packager, RouteSource, TileCounts, TileSource} from './types.ts';
 import {coordinates2Tiles, extractCoordinates} from './utils/index.ts';
@@ -15,25 +16,62 @@ const logger = getLogger('downloadJob');
 const BUFFER = 3000;
 const MAX_GAP = BUFFER / 3;
 
-function* extractUniqueTileDefinitions(
+/*
+ * About 100 metres. A second point that close adds next to nothing to a square
+ * of BUFFER, while at zoom 20 every point costs a walk over 17,000 tiles.
+ */
+function* thinOut(coordinates: Iterable<Position>): Generator<Position> {
+  const cells = new Set<string>();
+  for (const [lon, lat] of coordinates) {
+    const cell = `${Math.round(lon * 1000)},${Math.round(lat * 1000)}`;
+    if (!cells.has(cell)) {
+      cells.add(cell);
+      yield [lon, lat];
+    }
+  }
+}
+
+const MAX_BUSY_MS = 50;
+
+/*
+ * Stops at the first tile over the limit, so that a route around the world is
+ * refused without its millions of tiles ever being in memory. Pauses now and
+ * then, because the server has to keep answering while a long route is counted.
+ */
+async function collectTiles(
   json: FeatureCollection<Geometry | null>,
   minZoom: number,
   maxZoom: number,
-): Generator<Tile> {
+  maxTiles: number,
+): Promise<Tile[]> {
+  const tiles: Tile[] = [];
   const tileIds = new Set<string>();
-  const coordinates = extractCoordinates(json, MAX_GAP);
-  for (const coordinate of coordinates) {
-    const tiles = coordinates2Tiles(coordinate, maxZoom, BUFFER);
-    for (let tile of tiles) {
+  let lastPause = performance.now();
+  for (const coordinate of thinOut(extractCoordinates(json, MAX_GAP))) {
+    if (performance.now() - lastPause > MAX_BUSY_MS) {
+      // eslint-disable-next-line no-await-in-loop
+      await setImmediate();
+      lastPause = performance.now();
+    }
+
+    for (let tile of coordinates2Tiles(coordinate, maxZoom, BUFFER)) {
       let tileId = tile.toString();
       while (!tileIds.has(tileId) && tile.zoom >= minZoom) {
+        if (tiles.length >= maxTiles) {
+          throw new Error(
+            `The map needs more than ${maxTiles} tiles, use a shorter route or a lower maxZoom`,
+          );
+        }
+
         tileIds.add(tileId);
-        yield tile;
+        tiles.push(tile);
         tile = tile.parentTile;
         tileId = tile.toString();
       }
     }
   }
+
+  return tiles;
 }
 
 export interface JobOutcome {
@@ -101,6 +139,8 @@ export default class DownloadJob {
 
   readonly #maxZoom: number;
 
+  readonly #maxTiles: number;
+
   #counters?: Counters;
 
   constructor(
@@ -109,12 +149,14 @@ export default class DownloadJob {
     packager: Packager,
     minZoom: number,
     maxZoom: number,
+    maxTiles = Infinity,
   ) {
     this.#routeSource = routeSource;
     this.#tileSource = tileSource;
     this.#packager = packager;
     this.#minZoom = minZoom;
     this.#maxZoom = maxZoom;
+    this.#maxTiles = maxTiles;
   }
 
   /*
@@ -130,9 +172,12 @@ export default class DownloadJob {
    */
   async start(): Promise<JobOutcome> {
     const geoJson = await this.#routeSource.getGeoJson();
-    const tileDefinitions = [
-      ...extractUniqueTileDefinitions(geoJson, this.#minZoom, this.#maxZoom),
-    ];
+    const tileDefinitions = await collectTiles(
+      geoJson,
+      this.#minZoom,
+      this.#maxZoom,
+      this.#maxTiles,
+    );
     const total = tileDefinitions.length;
     if (total === 0) {
       throw new Error('The route has no coordinates');
