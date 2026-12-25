@@ -1,14 +1,13 @@
 import crypto from 'crypto';
-import {createWriteStream, existsSync, mkdirSync} from 'fs';
+import {createReadStream, createWriteStream, existsSync, mkdirSync} from 'fs';
 import {unlink} from 'fs/promises';
 import {dirname, format, parse} from 'path';
-import {PassThrough} from 'stream';
 import {pipeline} from 'stream/promises';
 import {setTimeout as setTimeoutAsync} from 'timers/promises';
+import {ZipEntry, createZipArchive} from 'zlib';
 import LatLon from 'geodesy/latlon-ellipsoidal-vincenty.js';
 import type {Feature, FeatureCollection, Geometry, Position} from 'geojson';
 import PQueue from 'p-queue';
-import {ZipFile} from 'yazl';
 import {
   observeTileBytes,
   observeTileDownload,
@@ -338,19 +337,12 @@ export async function zip(
 ): Promise<string> {
   const {dir, base, name} = parse(fileName);
   const zipFileName = format({dir, name: `${name} - ${type}`, ext: '.zip'});
-  const archive = new ZipFile();
-  const output = new PassThrough();
-  // A file that cannot be read is reported here, and not on the stream.
-  archive.on('error', (error: Error) => output.destroy(error));
-  archive.outputStream.pipe(output);
-  archive.addFile(fileName, base, {compressionLevel: 9});
-  archive.addBuffer(Buffer.from(copyright), 'copyright.txt');
-  archive.end({
-    forceZip64Format: false,
-    // As bytes, because a string may only have characters from code page 437.
-    comment: Buffer.from(copyright) as unknown as string,
-  });
-  await pipeline(output, createWriteStream(zipFileName));
+  const notice = await ZipEntry.create('copyright.txt', Buffer.from(copyright));
+  const archive = createZipArchive(
+    [ZipEntry.createStream(base, createReadStream(fileName)), notice],
+    {comment: copyright},
+  );
+  await pipeline(archive, createWriteStream(zipFileName));
   await unlink(fileName);
   return zipFileName;
 }
