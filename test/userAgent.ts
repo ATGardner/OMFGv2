@@ -25,7 +25,7 @@ async function capturedUserAgent(): Promise<string> {
   });
   try {
     const {port} = server.address() as {port: number};
-    await addDownload(`http://127.0.0.1:${port}/1/2/3.png`);
+    await addDownload(`http://127.0.0.1:${port}/1/2/3.png`, 'test 2-3-1');
     return seen;
   } finally {
     server.close();

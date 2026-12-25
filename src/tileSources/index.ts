@@ -3,17 +3,11 @@ import type {SourceDescriptor, TileSource} from '../types.ts';
 import FSSource from './fsSource.ts';
 import JPEGSource from './jpegSource.ts';
 import MBSource from './mbSource.ts';
-import sourcesJson from './sources.json' with {type: 'json'};
+import {loadSources} from './sources.ts';
 import WMTSSource from './wmtsSource.ts';
 
-/*
- * The import attribute is what makes this legal ESM — the bare
- * `import sources from './sources.json'` this replaces is a syntax error under
- * a `"type": "module"` package, which is one reason the WMTS path could never
- * have run. The cast names the shape the file is maintained in; the inferred
- * literal type would make `compress` unreachable on the entries that omit it.
- */
-const sources = sourcesJson as SourceDescriptor[];
+// Loaded at startup, so that a list with a mistake in it stops the server.
+const sources = loadSources();
 
 export function findSource(
   descriptors: SourceDescriptor[],

@@ -70,7 +70,7 @@ export default class WMTSSource implements TileSource {
         data,
         lastCheck: newLastCheck,
         etag: newEtag,
-      } = await addDownload(address, etag);
+      } = await addDownload(address, `${this.Name} ${tile.toString()}`, etag);
       this.updateCache(tile, data, newLastCheck, newEtag);
       return data ?? cachedData;
     } catch (error) {

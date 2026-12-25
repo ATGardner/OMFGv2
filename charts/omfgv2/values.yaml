@@ -83,6 +83,37 @@ outputTtlHours: 24
 # zoom level above that needs about four times as many.
 maxTiles: 100000
 
+# The tile sources that a job can use. Empty means the list built into the
+# image, src/tileSources/sources.json. Setting this replaces that list
+# completely, so repeat the entries you want to keep.
+#
+# An Address can hold ${NAME}, which the app replaces with an entry of the
+# secret below. If there is no such entry, that source is disabled and the
+# others still work. Flux replaces ${NAME} by itself when postBuild
+# substitution is on. Write $${NAME} there.
+#
+# Changing the list restarts the pod, and a job that was running starts again.
+# A list with a mistake in it stops the app from starting, and its log says why.
+#
+# The tile cache is named after the source, so give a source a new Name when
+# its Address changes to a different map.
+sources: []
+#  - Name: OpenTopoMap
+#    Address: https://[abc].tile.opentopomap.org/{z}/{x}/{y}.png
+#    minZoom: 1
+#    maxZoom: 15
+#    attribution: © OpenTopoMap (CC-BY-SA), © OpenStreetMap contributors
+#  - Name: NZ Topo50
+#    Address: https://tiles-[abcd].data-cdn.linz.govt.nz/services;key=${LINZ_API_KEY}/tiles/v4/layer=52343/EPSG:3857/{z}/{x}/{y}.png
+#    minZoom: 0
+#    maxZoom: 20
+#    attribution: Sourced from LINZ. CC BY 4.0
+
+# The name of an existing secret in the release namespace with the keys for the
+# list above. All its entries become environment variables of the app, so use a
+# secret that holds nothing else. Restart the pod after changing the secret.
+sourcesSecret: ""
+
 # Prometheus metrics, served on their own listener separate from the API —
 # `ingress` and `httpRoute` send every path to the `http` port, so a /metrics
 # route there would publish the server's internals along with the downloader.
