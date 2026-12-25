@@ -43,10 +43,18 @@ function openJobStore(): JobStore {
   }
 }
 
+// Undefined, which leaves the default, unless it is a whole number from `min`.
+function readLimit(name: string, min: number): number | undefined {
+  const value = Number(process.env[name] || NaN);
+  return Number.isInteger(value) && value >= min ? value : undefined;
+}
+
 const downloadManager = new DownloadManager({
   store: openJobStore(),
   ttlMs: (Number(process.env.OUTPUT_TTL_HOURS) || 24) * 60 * 60 * 1000,
   maxTiles: Number(process.env.MAX_TILES) || 100_000,
+  maxRunning: readLimit('MAX_RUNNING_JOBS', 1),
+  maxWaiting: readLimit('MAX_WAITING_JOBS', 0),
 });
 
 /*
@@ -99,15 +107,20 @@ app.get('/sources', (req, res) => {
 });
 
 app.get('/queue/:id', ({params: {id}}, res) => {
-  const {code, status, result, tiles} = downloadManager.getJobStatus(id);
+  const {code, status, result, tiles, position} =
+    downloadManager.getJobStatus(id);
   /*
    * `result` is an ETA, the reason for a failure or the packager's own paths. `downloads` is the part a client can act on: the
    * URLs of the route below, which is the only way the packaged file leaves
    * this container.
    */
-  res
-    .status(code)
-    .send({status, result, tiles, downloads: toDownloadUrls(status, result)});
+  res.status(code).send({
+    status,
+    result,
+    tiles,
+    position,
+    downloads: toDownloadUrls(status, result),
+  });
 });
 
 /*
@@ -140,8 +153,8 @@ const DRAIN_MS = 10_000;
 /*
  * Nothing here calls process.exit. With both listeners closed an idle process
  * runs out of handles and ends on its own, while one still running a download
- * keeps going until the job finishes or the grace period expires. In the second
- * case the next process restarts the job.
+ * keeps going until its jobs finish or the grace period expires. In the second
+ * case the next process restarts them. Jobs that were waiting start there too.
  */
 process.once('SIGTERM', () => {
   logger.info('SIGTERM received, draining');

@@ -1,9 +1,8 @@
-import moment from 'moment';
 import type {SourceDescriptor} from '../types.ts';
 import type Tile from '../utils/Tile.ts';
-import Cache, {type CachedTile} from './cache.ts';
+import Cache from './cache.ts';
 import pngToJpeg from './pngToJpeg.ts';
-import WMTSSource from './wmtsSource.ts';
+import WMTSSource, {type Download, getFresh} from './wmtsSource.ts';
 
 export default class JPEGSource extends WMTSSource {
   readonly #jpegCache: Cache;
@@ -11,15 +10,11 @@ export default class JPEGSource extends WMTSSource {
   constructor(sourceDescriptor: SourceDescriptor) {
     super(sourceDescriptor);
     this.#jpegCache = new Cache(`${this.Name}-jpeg`);
-  }
-
-  override get id(): string {
-    return `JPEG_${this.Name}`;
-  }
-
-  override init(): void {
-    super.init();
     this.#jpegCache.init();
+  }
+
+  override findFresh(tile: Tile): Uint8Array | undefined {
+    return getFresh(this.#jpegCache.getTile(tile));
   }
 
   updateJpegCache(
@@ -34,21 +29,18 @@ export default class JPEGSource extends WMTSSource {
     }
   }
 
-  override async getTileData(tile: Tile): Promise<Uint8Array | undefined> {
-    const {data: cachedData, lastCheck}: Partial<CachedTile> =
-      this.#jpegCache.getTile(tile) ?? {};
-    if (lastCheck && moment().subtract(1, 'day').isBefore(lastCheck)) {
-      return cachedData;
-    }
-
-    const data = await super.getTileData(tile);
+  override async getTileData(
+    tile: Tile,
+    download: Download,
+  ): Promise<Uint8Array | undefined> {
+    const data = await super.getTileData(tile, download);
     if (data) {
       const jpegData = await pngToJpeg(data, this.quality);
       this.updateJpegCache(tile, jpegData, new Date().toISOString());
       return jpegData;
     }
 
-    return cachedData;
+    return this.#jpegCache.getTile(tile)?.data;
   }
 
   override close(): void {

@@ -34,9 +34,25 @@ function* thinOut(coordinates: Iterable<Position>): Generator<Position> {
 const MAX_BUSY_MS = 50;
 
 /*
+ * To call between steps of a long loop. Pauses it now and then, because the
+ * server has to keep answering in the meantime.
+ */
+function createPacer(): () => Promise<void> | undefined {
+  let lastPause = performance.now();
+  return () => {
+    if (performance.now() - lastPause <= MAX_BUSY_MS) {
+      return undefined;
+    }
+
+    return setImmediate().then(() => {
+      lastPause = performance.now();
+    });
+  };
+}
+
+/*
  * Stops at the first tile over the limit, so that a route around the world is
- * refused without its millions of tiles ever being in memory. Pauses now and
- * then, because the server has to keep answering while a long route is counted.
+ * refused without its millions of tiles ever being in memory.
  */
 async function collectTiles(
   json: FeatureCollection<Geometry | null>,
@@ -46,13 +62,10 @@ async function collectTiles(
 ): Promise<Tile[]> {
   const tiles: Tile[] = [];
   const tileIds = new Set<string>();
-  let lastPause = performance.now();
+  const pace = createPacer();
   for (const coordinate of thinOut(extractCoordinates(json, MAX_GAP))) {
-    if (performance.now() - lastPause > MAX_BUSY_MS) {
-      // eslint-disable-next-line no-await-in-loop
-      await setImmediate();
-      lastPause = performance.now();
-    }
+    // eslint-disable-next-line no-await-in-loop
+    await pace();
 
     for (let tile of coordinates2Tiles(coordinate, maxZoom, BUFFER)) {
       let tileId = tile.toString();
@@ -187,11 +200,39 @@ export default class DownloadJob {
     this.#counters = counters;
     observeJobTiles(total);
     logger.verbose(`Downloading ${total} tiles`);
+    await this.#tileSource.init();
+    const lastError = await this.#getTiles(tileDefinitions, counters).finally(
+      () => this.#closeTileSource(),
+    );
+
+    const {failed} = counters;
+    if (failed === total) {
+      const reason = lastError ? `: ${lastError}` : '';
+      throw new Error(`None of the ${total} tiles could be fetched${reason}`);
+    }
+
+    if (failed > 0) {
+      logger.warn(`${failed} of ${total} tiles are missing from the map`);
+    }
+
+    const files = await this.#packager.close(
+      this.#routeSource.routeAttribution,
+      this.#tileSource.attribution,
+    );
+    return {files, tiles: {total, failed}};
+  }
+
+  /*
+   * Returns the reason for the last failure, if there was one.
+   */
+  async #getTiles(
+    tileDefinitions: Tile[],
+    counters: Counters,
+  ): Promise<string> {
     let percent = 0;
     let lastError = '';
-    await this.#tileSource.init();
     this.#packager.init(this.#tileSource);
-    const promises = tileDefinitions.map(async (td) => {
+    const getTile = async (td: Tile): Promise<void> => {
       try {
         if (this.#packager.hasTile(td)) {
           observeTileProcessed('packaged');
@@ -234,38 +275,36 @@ export default class DownloadJob {
           logger.verbose(counters.toString());
         }
       }
-    });
+    };
+
+    /*
+     * The pauses also let the tiles that were in the cache be packaged, so that
+     * they are not all in memory together.
+     */
+    const pace = createPacer();
+    const promises: Promise<void>[] = [];
+    for (const td of tileDefinitions) {
+      // eslint-disable-next-line no-await-in-loop
+      await pace();
+      promises.push(getTile(td));
+    }
 
     await Promise.all(promises);
-    /*
-     * Nothing closed the tile source before, which merely leaked its cache
-     * handle while every write was its own transaction. Now the last partial
-     * batch of cache entries is only committed here, so skipping it would
-     * silently re-download those tiles next run.
-     *
-     * Logged rather than thrown: the cache is an optimisation, and a job
-     * whose tiles all downloaded should still produce its output.
-     */
+    return lastError;
+  }
+
+  /*
+   * The last partial batch of cache entries may only be committed here, so
+   * skipping it would silently re-download those tiles next run.
+   *
+   * Logged rather than thrown: the cache is an optimisation, and a job whose
+   * tiles all downloaded should still produce its output.
+   */
+  async #closeTileSource(): Promise<void> {
     try {
       await this.#tileSource.close?.();
     } catch (error) {
       logger.warn('Failed closing the tile source cache', error);
     }
-
-    const {failed} = counters;
-    if (failed === total) {
-      const reason = lastError ? `: ${lastError}` : '';
-      throw new Error(`None of the ${total} tiles could be fetched${reason}`);
-    }
-
-    if (failed > 0) {
-      logger.warn(`${failed} of ${total} tiles are missing from the map`);
-    }
-
-    const files = await this.#packager.close(
-      this.#routeSource.routeAttribution,
-      this.#tileSource.attribution,
-    );
-    return {files, tiles: {total, failed}};
   }
 }

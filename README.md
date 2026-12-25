@@ -67,7 +67,7 @@ The form has no login, so keep the server on a network you trust.
 npm start
 ```
 
-The server listens on port 3000 and runs one job at a time.
+The server listens on port 3000. It runs up to 3 jobs at once, and up to 10 more wait for one of those to end. They share the 10 downloads that the server makes at a time, and a tile that several jobs need is downloaded once.
 
 ### Start a job
 
@@ -94,7 +94,9 @@ The answer is `202` with the job's id: `{"id": "e54a2184..."}`. Otherwise:
 | --- | --- |
 | `400` | An option or a file is wrong, and the answer says which |
 | `413` | The upload is larger than 25 MB |
-| `429` | Another job is running |
+| `429` | Too many jobs are waiting |
+
+A request for the same map as a job that is still running or waiting gets the id of that job.
 
 Some things differ from the command line:
 
@@ -115,6 +117,7 @@ Some things differ from the command line:
 | --- | --- |
 | `status` | `Pending`, `Done` or `Failed` |
 | `result` | While pending, the estimated milliseconds left. Then the names of the files, or why the job failed |
+| `position` | While the job is waiting, its place in line. 1 is the next to start |
 | `tiles` | Once done, `total` and `failed`. A map with some tiles missing still counts as done |
 | `downloads` | Once done, the paths to download the files from |
 
@@ -122,7 +125,7 @@ Some things differ from the command line:
 
 `GET /output/:id/:file`, with a path from `downloads`. Files are deleted after 24 hours, unless `OUTPUT_TTL_HOURS` says otherwise.
 
-If the server stops in the middle of a job, it starts that job again the next time it runs.
+If the server stops in the middle of a job, it starts that job again the next time it runs. Jobs that were waiting keep their place in line.
 
 ### Health and metrics
 
@@ -138,6 +141,8 @@ There is no authentication, so don't expose the API to the internet as it is.
 | --- | --- | --- |
 | `PORT` | `3000` | Port of the API |
 | `MAX_TILES` | `100000` | How many tiles one API job may need |
+| `MAX_RUNNING_JOBS` | `3` | How many API jobs run at the same time |
+| `MAX_WAITING_JOBS` | `10` | How many more can wait. `0` refuses a job that cannot start at once |
 | `OUTPUT_TTL_HOURS` | `24` | How long a finished job and its files are kept |
 | `LOG_LEVEL` | `verbose` | `error`, `warn`, `info` or `verbose` |
 | `SOURCES_FILE` | | A JSON file with [your own tile sources](#use-your-own-list) |

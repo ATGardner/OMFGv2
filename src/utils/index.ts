@@ -3,17 +3,10 @@ import {createReadStream, createWriteStream, existsSync, mkdirSync} from 'fs';
 import {unlink} from 'fs/promises';
 import {dirname, format, parse} from 'path';
 import {pipeline} from 'stream/promises';
-import {setTimeout as setTimeoutAsync} from 'timers/promises';
 import {ZipEntry, createZipArchive} from 'zlib';
 import LatLon from 'geodesy/latlon-ellipsoidal-vincenty.js';
 import type {Feature, FeatureCollection, Geometry, Position} from 'geojson';
-import PQueue from 'p-queue';
-import {
-  observeTileBytes,
-  observeTileDownload,
-  observeTileRetry,
-  trackTileQueue,
-} from '../metrics.ts';
+import {observeTileBytes, observeTileDownload} from '../metrics.ts';
 import {userAgent} from '../userAgent.ts';
 import DownloadError from './DownloadError.ts';
 import {getLogger} from './logging.ts';
@@ -36,15 +29,6 @@ for (const name of ['toRadians', 'toDegrees'] as const) {
 }
 
 const logger = getLogger('utils/index.ts');
-const queue = new PQueue({concurrency: 10});
-
-/*
- * The queue is the app's only throttle on a tile server, so its depth is the
- * one number that says whether a slow job is us waiting on them or them
- * waiting on us. Registered here rather than in metrics.ts so the queue stays
- * private to this module.
- */
-trackTileQueue(queue);
 
 /*
  * Spelled out rather than `GeoJSON<Geometry | null>`, whose union includes a
@@ -207,7 +191,7 @@ export interface DownloadResult {
   etag: string | null;
 }
 
-async function downloadTile(
+async function requestTile(
   address: string,
   label: string,
   etag?: string,
@@ -248,10 +232,10 @@ async function downloadTile(
 /*
  * A connection-level failure from the global fetch arrives as a bare
  * `TypeError: fetch failed` with the useful error hanging off `cause` — the
- * codes the retry below keys on are one level down from where node-fetch put
+ * codes the retries in `TilesManager` key on are one level down from where node-fetch put
  * them.
  */
-function getErrorCode(error: unknown): string | number | undefined {
+export function getErrorCode(error: unknown): string | number | undefined {
   if (error instanceof DownloadError) {
     return error.code;
   }
@@ -272,42 +256,12 @@ function getErrorCode(error: unknown): string | number | undefined {
  * `label` is what the tile is called in the log. The address stays out of it,
  * because it can have an API key in it.
  */
-export async function addDownload(
+export async function downloadTile(
   address: string,
   label: string,
   etag?: string,
-  retry = 0,
 ): Promise<DownloadResult> {
-  try {
-    /*
-     * Timed inside the queue task, not around it: a tile can sit behind nine
-     * others for a while, and a histogram that included that wait would say
-     * more about our concurrency limit than about the tile server.
-     */
-    return await queue.add(() =>
-      observeTileDownload(() => downloadTile(address, label, etag)),
-    );
-  } catch (error) {
-    const code = getErrorCode(error);
-    const shouldRetry =
-      !etag &&
-      (code === 'ECONNRESET' ||
-        code === 'ECONNREFUSED' ||
-        code === 'ETIMEDOUT' ||
-        code === 503);
-    if (shouldRetry && retry < 15) {
-      observeTileRetry();
-      const timeout = 1000 * Math.min(2 ** retry, 60);
-      await setTimeoutAsync(timeout);
-      logger.warn(
-        `Retrying ${label}, after waiting ${timeout}ms, ${retry} attempt`,
-      );
-      return addDownload(address, label, etag, retry + 1);
-    }
-
-    logger.error(`Failed downloading ${label}, code: ${code}`, error);
-    throw error;
-  }
+  return await observeTileDownload(() => requestTile(address, label, etag));
 }
 
 /*

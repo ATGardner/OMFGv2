@@ -7,7 +7,7 @@ import {BadRequestError, QueueFullError} from '../src/errors.ts';
 
 const errors: Record<string, Error> = {
   bad: new BadRequestError('minZoom must be >= 0'),
-  busy: new QueueFullError('Another job is running'),
+  busy: new QueueFullError('Too many jobs are waiting'),
   broken: new Error('disk on fire'),
 };
 
@@ -42,7 +42,7 @@ describe('errorHandler', () => {
 
   it('answers with the status and message of a client error', async () => {
     assert.deepEqual(await post('bad'), [400, 'minZoom must be >= 0']);
-    assert.deepEqual(await post('busy'), [429, 'Another job is running']);
+    assert.deepEqual(await post('busy'), [429, 'Too many jobs are waiting']);
   });
 
   it('answers 400 to a body that is not JSON', async () => {

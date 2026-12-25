@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {describe, it} from 'node:test';
 import {userAgent} from '../src/userAgent.ts';
-import {addDownload} from '../src/utils/index.ts';
+import {downloadTile} from '../src/utils/index.ts';
 
 /*
  * The bug this guards against is a header that is absent, which no unit test
@@ -25,7 +25,7 @@ async function capturedUserAgent(): Promise<string> {
   });
   try {
     const {port} = server.address() as {port: number};
-    await addDownload(`http://127.0.0.1:${port}/1/2/3.png`, 'test 2-3-1');
+    await downloadTile(`http://127.0.0.1:${port}/1/2/3.png`, 'test 2-3-1');
     return seen;
   } finally {
     server.close();

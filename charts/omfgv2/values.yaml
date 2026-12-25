@@ -1,7 +1,6 @@
 ---
-# Deliberately not configurable upwards without thought. DownloadManager limits
-# itself to one running job per process, and at startup restarts whichever job
-# its database lists as unfinished. Replicas with a database each would answer
+# Deliberately not configurable upwards without thought. At startup the app
+# picks up every job that its database lists as unfinished. Replicas with a database each would answer
 # 404 for each other's jobs, and replicas sharing one would restart a job that
 # another is still running. The claims below are ReadWriteOnce on top of that.
 replicaCount: 1
@@ -83,6 +82,13 @@ outputTtlHours: 24
 # zoom level above that needs about four times as many.
 maxTiles: 100000
 
+# How many jobs run at the same time, and how many more can wait for one of
+# those to end. A request beyond that is refused. All jobs share the 10
+# downloads that the app makes at a time, so a higher maxRunningJobs does not
+# put more load on the tile servers.
+maxRunningJobs: 3
+maxWaitingJobs: 10
+
 # The tile sources that a job can use. Empty means the list built into the
 # image, src/tileSources/sources.json. Setting this replaces that list
 # completely, so repeat the entries you want to keep.
@@ -92,7 +98,7 @@ maxTiles: 100000
 # others still work. Flux replaces ${NAME} by itself when postBuild
 # substitution is on. Write $${NAME} there.
 #
-# Changing the list restarts the pod, and a job that was running starts again.
+# Changing the list restarts the pod, and jobs that were running start again.
 # A list with a mistake in it stops the app from starting, and its log says why.
 #
 # The tile cache is named after the source, so give a source a new Name when
@@ -216,8 +222,8 @@ persistence:
   # a URL that `GET /output/<id>/<file>` serves it from — the only way the file
   # leaves the container. The job database, `output/jobs.db`, is here too.
   # Without a volume, replacing the pod loses the zips nobody has downloaded
-  # yet, the status of every job, and the job that was running, which would
-  # otherwise be restarted.
+  # yet, the status of every job, and the jobs that were running or waiting,
+  # which would otherwise be picked up again.
   output:
     enabled: false
     existingClaim: ""
@@ -256,7 +262,7 @@ resources: {}
 # writes are synchronous SQLite calls on that same loop, so the timeouts and
 # thresholds here are deliberately slack -- liveness needs roughly 75s of
 # unresponsiveness before it restarts the pod, and a restart takes the running
-# job with it.
+# jobs with it.
 #
 # /healthz checks nothing but its own ability to answer, on purpose: a probe
 # that failed on an unwritable volume or an unreachable tile server would

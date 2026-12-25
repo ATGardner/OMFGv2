@@ -28,13 +28,6 @@ export default class Cache {
   readonly #batch: WriteBatch;
 
   /*
-   * Only meaningful for a file-backed cache: a database that did not exist a
-   * moment ago cannot hold a tile, so `getTile` skips the lookup entirely.
-   * An unnamed cache is in-memory, which the tests use.
-   */
-  readonly #newCache: boolean;
-
-  /*
    * Prepared in `init()` rather than the constructor, because the tables have
    * to exist first. Every caller calls `init()` before its first lookup.
    */
@@ -44,13 +37,13 @@ export default class Cache {
 
   #selectStatement!: StatementSync;
 
+  // An unnamed cache is in memory, which the tests use.
   constructor(fileName?: string) {
     if (fileName) {
       const path = join('cache', fileName);
-      this.#newCache = !ensurePath(path);
+      ensurePath(path);
       this.#db = new DatabaseSync(path);
     } else {
-      this.#newCache = false;
       this.#db = new DatabaseSync(':memory:');
     }
 
@@ -104,10 +97,6 @@ export default class Cache {
   }
 
   getTile(tile: Tile): CachedTile | undefined {
-    if (this.#newCache) {
-      return undefined;
-    }
-
     /*
      * Reads run on the same connection as the open batch, so they see its
      * uncommitted writes — a tile stored earlier in this job is found even

@@ -11,15 +11,17 @@ const cwd = process.cwd();
 const downloadManager = new DownloadManager();
 let dir = '';
 
+const options: DownloadRequest = {
+  inputFiles: ['a/route.gpx'],
+  sourceType: 'FS',
+  sourceName: 'tiles',
+  minZoom: 10,
+  maxZoom: 10,
+  outputType: 'MBTiles',
+};
+
 async function run(request: Partial<DownloadRequest>): Promise<unknown> {
-  const id = downloadManager.startDownload({
-    sourceType: 'FS',
-    sourceName: 'tiles',
-    minZoom: 10,
-    maxZoom: 10,
-    outputType: 'MBTiles',
-    ...request,
-  });
+  const id = downloadManager.startDownload({...options, ...request});
   return await downloadManager.awaitDownload(id);
 }
 
@@ -43,9 +45,10 @@ describe('Output location', () => {
 
   it('keeps jobs that share a file name apart', async () => {
     const name = 'route - tiles - 10-10 - Orux.zip';
-    // One after the other, since the manager runs a single job at a time.
-    const first = await run({inputFiles: ['a/route.gpx'], ownFolder: true});
-    const second = await run({inputFiles: ['b/route.gpx'], ownFolder: true});
+    const [first, second] = await Promise.all([
+      run({inputFiles: ['a/route.gpx'], ownFolder: true}),
+      run({inputFiles: ['b/route.gpx'], ownFolder: true}),
+    ]);
     assert.notEqual(first, second);
     for (const file of [first, second] as string[]) {
       assert.match(file, /^output\/[0-9a-f]{32}\//);
@@ -64,5 +67,32 @@ describe('Output location', () => {
       await run({inputFiles}),
       'output/route - tiles - 10-10 - Orux.zip',
     );
+  });
+
+  it('runs jobs up to a limit, then keeps some waiting', async () => {
+    const manager = new DownloadManager({maxRunning: 2, maxWaiting: 2});
+    const start = (name: string) =>
+      manager.startDownload({...options, outputFile: `limit/${name}`});
+    const ids = ['1', '2', '3', '4'].map(start);
+    const getPositions = () =>
+      ids.map((id) => manager.getJobStatus(id).position);
+    assert.deepEqual(getPositions(), [undefined, undefined, 1, 2]);
+    assert.throws(() => start('5'), {status: 429});
+    // Not a fifth job, but the same as one of the others
+    assert.equal(start('1'), ids[0]);
+    assert.equal(start('4'), ids[3]);
+
+    await Promise.all(ids.map((id) => manager.awaitDownload(id)));
+    assert.deepEqual(getPositions(), Array(4).fill(undefined));
+    assert.ok(ids.every((id) => manager.getJobStatus(id).status === 'Done'));
+    await manager.awaitDownload(start('5'));
+  });
+
+  it('goes on with the next job when one fails', async () => {
+    const manager = new DownloadManager({maxRunning: 1});
+    const bad = manager.startDownload({...options, inputFiles: ['no.gpx']});
+    const good = manager.startDownload({...options, outputFile: 'next/map'});
+    await assert.rejects(manager.awaitDownload(bad), /ENOENT/);
+    assert.equal(await manager.awaitDownload(good), 'next/map - Orux.zip');
   });
 });

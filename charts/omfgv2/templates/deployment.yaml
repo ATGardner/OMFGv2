@@ -79,6 +79,10 @@ spec:
             # `int64` because Helm reads a large number as 1e+06
             - name: MAX_TILES
               value: {{ .Values.maxTiles | int64 | quote }}
+            - name: MAX_RUNNING_JOBS
+              value: {{ .Values.maxRunningJobs | int64 | quote }}
+            - name: MAX_WAITING_JOBS
+              value: {{ .Values.maxWaitingJobs | int64 | quote }}
             {{- with .Values.logLevel }}
             # Only when set, unlike the metrics pair above: the app's default
             # is the one this chart wants, so there is nothing to override

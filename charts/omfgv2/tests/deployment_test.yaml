@@ -53,14 +53,14 @@ tests:
     asserts:
       - lengthEqual:
           path: spec.template.spec.containers[0].env
-          count: 5
+          count: 7
 
   - it: passes logLevel through when set
     set:
       logLevel: info
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].env[5]
+          path: spec.template.spec.containers[0].env[7]
           value:
             name: LOG_LEVEL
             value: info
@@ -84,6 +84,23 @@ tests:
           value:
             name: MAX_TILES
             value: "5000000"
+
+  # 0 is a real setting here, so it must not be taken for one that is missing.
+  - it: passes the job limits through
+    set:
+      maxRunningJobs: 5
+      maxWaitingJobs: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[5]
+          value:
+            name: MAX_RUNNING_JOBS
+            value: "5"
+      - equal:
+          path: spec.template.spec.containers[0].env[6]
+          value:
+            name: MAX_WAITING_JOBS
+            value: "0"
 
   # The app serves metrics unless METRICS_ENABLED says otherwise, so an unset
   # variable here would leave a listener running on a port the chart never

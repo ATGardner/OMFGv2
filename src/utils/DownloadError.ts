@@ -2,7 +2,7 @@ export default class DownloadError extends Error {
   name = 'DownloadError';
 
   /*
-   * The HTTP status the tile server answered with. `addDownload` reads it to
+   * The HTTP status the tile server answered with. `TilesManager` reads it to
    * decide whether the failure is worth retrying.
    */
   readonly code: number;

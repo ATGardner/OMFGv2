@@ -13,6 +13,16 @@ export function pollDelay(timeLeft) {
 }
 
 /**
+ * @param {number} position the place in line, where 1 is the next to start
+ * @returns {string}
+ */
+export function describePosition(position) {
+  return position === 1
+    ? 'It is next in line.'
+    : `It is number ${position} in line.`;
+}
+
+/**
  * @param {number | null} timeLeft the server's estimate in milliseconds
  * @returns {string}
  */
