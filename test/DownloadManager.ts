@@ -28,10 +28,9 @@ describe('Output location', () => {
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'omfg-manager-'));
     process.chdir(dir);
-    for (const folder of ['a', 'b']) {
-      await mkdir(folder);
-      await writeFile(join(folder, 'route.gpx'), gpx);
-    }
+    await Promise.all(['a', 'b'].map((folder) => mkdir(folder)));
+    await writeFile('a/route.gpx', gpx);
+    await writeFile('b/route.gpx', gpx);
   });
 
   after(async () => {
