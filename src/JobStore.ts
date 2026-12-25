@@ -1,11 +1,13 @@
 import {DatabaseSync} from 'node:sqlite';
 import type {DownloadRequest} from './DownloadManager.ts';
+import type {TileCounts} from './types.ts';
 import {ensurePath} from './utils/index.ts';
 
 export interface StoredJob {
   status: 'Pending' | 'Done' | 'Failed';
   // What the packager returned, once the job is Done
   files?: string | string[];
+  tiles?: TileCounts;
   // Why the job is Failed
   error?: string;
 }
@@ -43,17 +45,25 @@ export default class JobStore {
          finished_at integer
        );`,
     );
+    // Added later, so a database from before it needs it too.
+    const columns = this.#db.prepare('PRAGMA table_info(jobs);').all();
+    if (!columns.some(({name}) => name === 'tiles')) {
+      this.#db.exec('ALTER TABLE jobs ADD COLUMN tiles text;');
+    }
   }
 
   get(id: string): StoredJob | undefined {
     const row = this.#db
-      .prepare('SELECT status, files, error FROM jobs WHERE id = $id;')
+      .prepare('SELECT status, files, tiles, error FROM jobs WHERE id = $id;')
       .get({$id: id});
     return (
       row && {
         status: row.status as StoredJob['status'],
         ...(row.files !== null && {
           files: JSON.parse(row.files as string) as string | string[],
+        }),
+        ...(row.tiles !== null && {
+          tiles: JSON.parse(row.tiles as string) as TileCounts,
         }),
         ...(row.error !== null && {error: row.error as string}),
       }
@@ -72,13 +82,18 @@ export default class JobStore {
       .run({$id: id, $request: JSON.stringify(request), $attempts: attempts});
   }
 
-  finish(id: string, files: string | string[]): void {
+  finish(id: string, files: string | string[], tiles: TileCounts): void {
     this.#db
       .prepare(
-        `UPDATE jobs SET status = 'Done', files = $files, finished_at = $now
+        `UPDATE jobs SET status = 'Done', files = $files, tiles = $tiles, finished_at = $now
          WHERE id = $id;`,
       )
-      .run({$id: id, $files: JSON.stringify(files), $now: Date.now()});
+      .run({
+        $id: id,
+        $files: JSON.stringify(files),
+        $tiles: JSON.stringify(tiles),
+        $now: Date.now(),
+      });
   }
 
   fail(id: string, error: string): void {

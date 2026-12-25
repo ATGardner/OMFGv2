@@ -1,6 +1,6 @@
 import type {FeatureCollection, Geometry} from 'geojson';
 import {observeJobTiles, observeTileProcessed} from './metrics.ts';
-import type {Packager, RouteSource, TileSource} from './types.ts';
+import type {Packager, RouteSource, TileCounts, TileSource} from './types.ts';
 import {coordinates2Tiles, extractCoordinates} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
 import type Tile from './utils/Tile.ts';
@@ -28,6 +28,11 @@ function* extractUniqueTileDefinitions(
   }
 }
 
+export interface JobOutcome {
+  files: string | string[];
+  tiles: TileCounts;
+}
+
 class Counters {
   readonly #total: number;
 
@@ -43,6 +48,10 @@ class Counters {
 
   get completed(): number {
     return this.#done + this.#failed;
+  }
+
+  get failed(): number {
+    return this.#failed;
   }
 
   get percent(): number {
@@ -107,17 +116,26 @@ export default class DownloadJob {
     return this.#counters?.completed ? this.#counters.estimate : null;
   }
 
-  async start(): Promise<string | string[]> {
+  /*
+   * Throws rather than packaging a map with no tiles in it. One that is only
+   * missing some is still worth having, so that is reported instead.
+   */
+  async start(): Promise<JobOutcome> {
     const geoJson = await this.#routeSource.getGeoJson();
     const tileDefinitions = [
       ...extractUniqueTileDefinitions(geoJson, this.#minZoom, this.#maxZoom),
     ];
     const total = tileDefinitions.length;
+    if (total === 0) {
+      throw new Error('The route has no coordinates');
+    }
+
     const counters = new Counters(total);
     this.#counters = counters;
     observeJobTiles(total);
     logger.verbose(`Downloading ${total} tiles`);
     let percent = 0;
+    let lastError = '';
     const promises = [];
     await this.#tileSource.init();
     this.#packager.init(this.#tileSource);
@@ -154,11 +172,8 @@ export default class DownloadJob {
            * 5/12/9` and never said why. An Error passed here instead is
            * unpacked into a `stack` field by the logger's `errors` format.
            */
-          logger.error(
-            `Failed getting tile ${td.toString()}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+          lastError = error instanceof Error ? error.message : String(error);
+          logger.error(`Failed getting tile ${td.toString()}: ${lastError}`);
           observeTileProcessed('failed');
           counters.incrementFailed();
         } finally {
@@ -188,9 +203,20 @@ export default class DownloadJob {
       logger.warn('Failed closing the tile source cache', error);
     }
 
-    return await this.#packager.close(
+    const {failed} = counters;
+    if (failed === total) {
+      const reason = lastError ? `: ${lastError}` : '';
+      throw new Error(`None of the ${total} tiles could be fetched${reason}`);
+    }
+
+    if (failed > 0) {
+      logger.warn(`${failed} of ${total} tiles are missing from the map`);
+    }
+
+    const files = await this.#packager.close(
       this.#routeSource.routeAttribution,
       this.#tileSource.attribution,
     );
+    return {files, tiles: {total, failed}};
   }
 }
