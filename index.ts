@@ -1,3 +1,4 @@
+import {join} from 'path';
 import express from 'express';
 import {parseHttpRequest} from './arguments.ts';
 import DownloadManager from './src/DownloadManager.ts';
@@ -62,6 +63,12 @@ app.use(express.json());
  * histogram, and logging them would cost a line every few seconds forever.
  */
 app.use(createHealthRouter());
+
+/*
+ * The web form. Ahead of the metrics as well, because static files match no
+ * route and would all be counted as unmatched requests.
+ */
+app.use(express.static(join(import.meta.dirname, 'public')));
 
 app.use(requestLogger);
 // Ahead of the routes, so unmatched paths and error responses are counted too.

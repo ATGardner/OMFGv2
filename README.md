@@ -7,7 +7,7 @@ The route comes from a file (GPX, KML, KMZ, TCX or GeoJSON) or from an [OpenStre
 - **MBTiles**, for OruxMaps and other apps that read `.mbtiles`
 - **BCNav**, for BackCountry Navigator
 
-You can run it from the command line or as a server with an HTTP API.
+You can run it from the command line or as a server with a web form and an HTTP API.
 
 ## Before you download
 
@@ -54,6 +54,12 @@ It prints the names of the files it wrote, which are in `output/` unless you set
 | `--config` | | A JSON file with any of these options |
 
 Downloaded tiles are cached in `cache/`, so running the same route again is quick. Nothing deletes them.
+
+## Web form
+
+`npm start` also serves a form at <http://localhost:3000/>. Upload the trail, choose a map, the zoom levels and the format, and the page shows the time left and then the download links. The job's id is in the address, so you can close the page and come back to it later.
+
+The form has no login, so keep the server on a network you trust.
 
 ## HTTP API
 

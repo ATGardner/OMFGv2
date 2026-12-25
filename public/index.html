@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>OMFG</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Offline map of your trail</h1>
+
+      <form id="form">
+        <p>
+          Upload a trail and get a map of the 3 km around it, for a phone
+          without a connection.
+        </p>
+
+        <label class="field" for="files">
+          <span class="label">Trail files</span>
+          <input id="files" name="files" type="file" multiple required />
+          <span class="hint">
+            GPX, KML, KMZ, TCX or GeoJSON. Up to 10 files, 25 MB together.
+          </span>
+        </label>
+
+        <div class="field">
+          <label class="label" for="source">Map</label>
+          <select id="source" name="sourceName" required></select>
+          <span class="hint" id="attribution"></span>
+        </div>
+
+        <fieldset class="field">
+          <legend class="label">
+            Zoom levels <output id="zooms" for="minZoom maxZoom"></output>
+          </legend>
+          <div class="range" id="range">
+            <input
+              id="minZoom"
+              name="minZoom"
+              type="range"
+              aria-label="Lowest zoom level"
+            />
+            <input
+              id="maxZoom"
+              name="maxZoom"
+              type="range"
+              aria-label="Highest zoom level"
+            />
+          </div>
+          <div class="ends hint">
+            <span id="lowest"></span>
+            <span id="highest"></span>
+          </div>
+          <span class="hint">
+            Each higher level shows more detail and has up to four times as many
+            tiles.
+          </span>
+        </fieldset>
+
+        <div class="field">
+          <label class="label" for="outputType">App</label>
+          <select id="outputType" name="outputType">
+            <option value="Both">Both formats</option>
+            <option value="MBTiles">OruxMaps and others (MBTiles)</option>
+            <option value="BCNav">BackCountry Navigator (BCNav)</option>
+          </select>
+        </div>
+
+        <p class="error" id="formError" role="alert" hidden></p>
+        <button id="submit">Create the map</button>
+      </form>
+
+      <section id="job" hidden>
+        <div role="status">
+          <h2 id="jobTitle"></h2>
+          <p id="jobText"></p>
+        </div>
+        <progress id="jobProgress" aria-labelledby="jobTitle"></progress>
+        <ul id="downloads"></ul>
+        <p class="hint" id="jobHint"></p>
+        <button id="again" type="button" class="secondary">
+          Create another map
+        </button>
+      </section>
+    </main>
+  </body>
+</html>
