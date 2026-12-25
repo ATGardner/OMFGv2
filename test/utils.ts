@@ -18,6 +18,8 @@ describe('Utils', () => {
    */
   it('leaves no enumerable properties on Number.prototype', () => {
     const keys: string[] = [];
+    // Inherited keys are the point here.
+    // eslint-disable-next-line guard-for-in
     for (const key in Object(1)) keys.push(key);
     assert.deepEqual(keys, []);
     const descriptor = Object.getOwnPropertyDescriptor(
