@@ -1,48 +1,7 @@
 ﻿[
   {
-    "Name": "OpenStreetMap",
-    "Address": "http://[abc].tile.openstreetmap.org/{zoom}/{x}/{y}.png",
-    "minZoom": 0,
-    "maxZoom": 19,
-    "attribution": "Data © OpenStreetMap contributors (http://www.openstreetmap.org/copyright)",
-    "type": "TileServer"
-  },
-  {
-    "Name": "CalTopo FSTopo (2016)",
-    "Address": "https://ctusfs.s3.amazonaws.com/2016a/{zoom}/{x}/{y}.png",
-    "minZoom": 0,
-    "maxZoom": 16,
-    "attribution": "Data © CalTopo, USFS (https://caltopo.com/)",
-    "type": "TileServer"
-  },
-  {
-    "Name": "Calopo USGS 7.5'",
-    "Address": "https://caltopo.s3.amazonaws.com/topo/{zoom}/{x}/{y}.png",
-    "minZoom": 0,
-    "maxZoom": 16,
-    "attribution": "Data © CalTopo, USGS, NZTopo (https://caltopo.com/) CC-by-3.0-NZ",
-    "type": "TileServer"
-  },
-  {
-    "Name": "CalTopo MapBuilder Topo",
-    "Address": "https://caltopo.com/tile/mb_topo/{zoom}/{x}/{y}.png",
-    "minZoom": 5,
-    "maxZoom": 16,
-    "attribution": "Tiles © CalTopo (https://caltopo.com/map.html#b=mbt), Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/).",
-    "type": "TileServer",
-    "compress": true
-  },
-  {
-    "Name": "USA Topo Maps",
-    "Address": "http://server.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{zoom}/{y}/{x}.png",
-    "minZoom": 0,
-    "maxZoom": 15,
-    "attribution": "Copyright:© 2013 National Geographic Society (http://services.arcgisonline.com/arcgis/rest/services/USA_Topo_Maps/MapServer), i-cubed",
-    "type": "TileServer"
-  },
-  {
     "Name": "Israel Hiking Map, he",
-    "Address": "http://israelhiking.osm.org.il/Hebrew/Tiles/{zoom}/{x}/{y}.png",
+    "Address": "https://israelhiking.osm.org.il/Hebrew/Tiles/{zoom}/{x}/{y}.png",
     "minZoom": 7,
     "maxZoom": 16,
     "attribution": "Tiles © Israel Hiking (https://IsraelHiking.osm.org.il), CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/).",
@@ -50,7 +9,7 @@
   },
   {
     "Name": "Israel Hiking Map, en",
-    "Address": "http://israelhiking.osm.org.il/English/Tiles/{zoom}/{x}/{y}.png",
+    "Address": "https://israelhiking.osm.org.il/English/Tiles/{zoom}/{x}/{y}.png",
     "minZoom": 7,
     "maxZoom": 16,
     "attribution": "Tiles © Israel Hiking (https://IsraelHiking.osm.org.il), CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/).",
@@ -84,12 +43,11 @@
     "compress": false
   },
   {
-    "Name": "freizeitkarte",
-    "Address": "https://map.freizeitkarte.net/tiles/{z}/{x}/{y}.png",
+    "Name": "USGS Topo",
+    "Address": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
     "minZoom": 0,
-    "maxZoom": 20,
-    "attribution": "Map tiles © Schneider Geo, Map data © OpenStreetMap contributor",
-    "type": "TileServer",
-    "compress": false
+    "maxZoom": 16,
+    "attribution": "Map services and data available from U.S. Geological Survey, National Geospatial Program (https://www.usgs.gov/)",
+    "type": "TileServer"
   }
 ]

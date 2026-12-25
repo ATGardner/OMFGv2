@@ -29,7 +29,7 @@ export default abstract class DatabasePackager implements Packager {
 
   /*
    * `source` is only read by `MBTilesPackager`, which copies the tile source's
-   * attribution and image format into its metadata table.
+   * attribution into its metadata table.
    */
   abstract init(source?: TileSource): void;
 

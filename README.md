@@ -11,7 +11,7 @@ You can run it from the command line or as a server with an HTTP API.
 
 ## Before you download
 
-The tiles belong to the providers listed under [Tile sources](#tile-sources), and each has its own terms. Check that the one you use allows downloading for offline use. In particular, `tile.openstreetmap.org`, which the `OpenStreetMap` source uses, [does not](https://operations.osmfoundation.org/policies/tiles/) and may block you.
+The tiles belong to the providers listed under [Tile sources](#tile-sources), and each has its own terms. Before you add another, check that it allows downloading for offline use. `tile.openstreetmap.org`, for example, [does not](https://operations.osmfoundation.org/policies/tiles/).
 
 ## Install
 
@@ -139,19 +139,20 @@ For the default `WMTS` source type, `sourceName` is one of:
 
 | Name | Zoom levels |
 | --- | --- |
-| `OpenStreetMap` | 0-19 |
 | `OpenTopoMap` | 1-15 |
 | `Israel Hiking Map, he` | 7-16 |
 | `Israel Hiking Map, en` | 7-16 |
-| `CalTopo FSTopo (2016)` | 0-16 |
-| `Calopo USGS 7.5'` | 0-16 |
-| `CalTopo MapBuilder Topo` | 5-16 |
-| `USA Topo Maps` | 0-15 |
-| `freizeitkarte` | 0-20 |
+| `USGS Topo` (United States) | 0-16 |
 
 They are defined in [`sources.json`](src/tileSources/sources.json), with the attribution that goes into the map. Zoom levels outside a source's range are not checked, and their tiles will be missing.
 
 A source with `"disabled": true` in that file cannot be used. `NZ Topo50` and `NZ Topo250` are disabled for now, because they need an API key.
+
+The terms of the providers, as of December 2026:
+
+- [Israel Hiking Map](https://github.com/IsraelHikingMap/Map#tile-access): CC BY-NC-SA 3.0, so not for commercial use. The map has not been updated since April 2024.
+- [OpenTopoMap](https://opentopomap.org/about): CC BY-SA. Do not strain the server with mass downloads.
+- [USGS](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map): public domain.
 
 On the command line you can also use tiles you already have, through `sourceFile`: an `.mbtiles` file with `MB`, or a folder of `{zoom}/{x}/{y}.png` files with `FS`.
 
