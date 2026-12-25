@@ -19,15 +19,15 @@ const DEFAULT_BATCH_SIZE = 500;
  * has to open and commit its own transaction.
  */
 export default class WriteBatch {
-  private readonly db: DatabaseSync;
+  readonly #db: DatabaseSync;
 
-  private readonly size: number;
+  readonly #size: number;
 
-  private pending = 0;
+  #pending = 0;
 
   constructor(db: DatabaseSync, size = DEFAULT_BATCH_SIZE) {
-    this.db = db;
-    this.size = size;
+    this.#db = db;
+    this.#size = size;
   }
 
   /*
@@ -39,9 +39,9 @@ export default class WriteBatch {
    * it would send the next COMMIT or BEGIN into an error.
    */
   write(statement: () => void): void {
-    if (!this.db.isTransaction) {
-      this.db.exec('BEGIN');
-      this.pending = 0;
+    if (!this.#db.isTransaction) {
+      this.#db.exec('BEGIN');
+      this.#pending = 0;
     }
 
     try {
@@ -52,16 +52,16 @@ export default class WriteBatch {
        * alternative — leaving the transaction open after a failed statement —
        * risks committing around a write nobody checked.
        */
-      if (this.db.isTransaction) {
-        this.db.exec('ROLLBACK');
+      if (this.#db.isTransaction) {
+        this.#db.exec('ROLLBACK');
       }
 
-      this.pending = 0;
+      this.#pending = 0;
       throw error;
     }
 
-    this.pending += 1;
-    if (this.pending >= this.size) {
+    this.#pending += 1;
+    if (this.#pending >= this.#size) {
       this.flush();
     }
   }
@@ -71,10 +71,10 @@ export default class WriteBatch {
    * before closing its database, or the last partial batch is lost.
    */
   flush(): void {
-    if (this.db.isTransaction) {
-      this.db.exec('COMMIT');
+    if (this.#db.isTransaction) {
+      this.#db.exec('COMMIT');
     }
 
-    this.pending = 0;
+    this.#pending = 0;
   }
 }

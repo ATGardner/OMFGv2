@@ -23,52 +23,52 @@ function toStoredDate(lastCheck: Date | string | null): string | number | null {
 }
 
 export default class Cache {
-  private readonly db: DatabaseSync;
+  readonly #db: DatabaseSync;
 
-  private readonly batch: WriteBatch;
+  readonly #batch: WriteBatch;
 
   /*
    * Only meaningful for a file-backed cache: a database that did not exist a
    * moment ago cannot hold a tile, so `getTile` skips the lookup entirely.
    * An unnamed cache is in-memory, which the tests use.
    */
-  private readonly newCache: boolean;
+  readonly #newCache: boolean;
 
   /*
    * Prepared in `init()` rather than the constructor, because the tables have
    * to exist first. Every caller calls `init()` before its first lookup.
    */
-  private insertStatement!: StatementSync;
+  #insertStatement!: StatementSync;
 
-  private updateLastCheckStatement!: StatementSync;
+  #updateLastCheckStatement!: StatementSync;
 
-  private selectStatement!: StatementSync;
+  #selectStatement!: StatementSync;
 
   constructor(fileName?: string) {
     if (fileName) {
       const path = join('cache', fileName);
-      this.newCache = !ensurePath(path);
-      this.db = new DatabaseSync(path);
+      this.#newCache = !ensurePath(path);
+      this.#db = new DatabaseSync(path);
     } else {
-      this.newCache = false;
-      this.db = new DatabaseSync(':memory:');
+      this.#newCache = false;
+      this.#db = new DatabaseSync(':memory:');
     }
 
-    this.batch = new WriteBatch(this.db);
+    this.#batch = new WriteBatch(this.#db);
   }
 
   init(): void {
-    this.db.exec(
+    this.#db.exec(
       'CREATE TABLE IF NOT EXISTS tiles (x integer, y integer, z integer, data blob, last_check DATETIME, etag text, PRIMARY KEY (x, y, z));',
     );
-    this.db.exec('CREATE INDEX IF NOT EXISTS IND on tiles (x, y, z);');
-    this.insertStatement = this.db.prepare(
+    this.#db.exec('CREATE INDEX IF NOT EXISTS IND on tiles (x, y, z);');
+    this.#insertStatement = this.#db.prepare(
       'INSERT or REPLACE INTO tiles (x, y, z, data, last_check, etag) VALUES ($x, $y, $z, $data, $last_check, $etag);',
     );
-    this.updateLastCheckStatement = this.db.prepare(
+    this.#updateLastCheckStatement = this.#db.prepare(
       'UPDATE tiles SET last_check = $last_check where x = $x AND y = $y AND z = $z;',
     );
-    this.selectStatement = this.db.prepare(
+    this.#selectStatement = this.#db.prepare(
       'SELECT data, last_check, etag FROM tiles WHERE x = $x AND y = $y AND z = $z;',
     );
   }
@@ -79,8 +79,8 @@ export default class Cache {
     lastCheck: Date | string | null,
     etag?: string | null,
   ): void {
-    this.batch.write(() => {
-      this.insertStatement.run({
+    this.#batch.write(() => {
+      this.#insertStatement.run({
         $x: tile.x,
         $y: tile.y,
         $z: tile.zoom,
@@ -93,8 +93,8 @@ export default class Cache {
   }
 
   updateLastCheck(tile: Tile, lastCheck: Date | string | null): void {
-    this.batch.write(() => {
-      this.updateLastCheckStatement.run({
+    this.#batch.write(() => {
+      this.#updateLastCheckStatement.run({
         $last_check: toStoredDate(lastCheck),
         $x: tile.x,
         $y: tile.y,
@@ -104,7 +104,7 @@ export default class Cache {
   }
 
   getTile(tile: Tile): CachedTile | undefined {
-    if (this.newCache) {
+    if (this.#newCache) {
       return undefined;
     }
 
@@ -113,7 +113,7 @@ export default class Cache {
      * uncommitted writes — a tile stored earlier in this job is found even
      * though its transaction has not been committed yet.
      */
-    const row = this.selectStatement.get({
+    const row = this.#selectStatement.get({
       $x: tile.x,
       $y: tile.y,
       $z: tile.zoom,
@@ -130,7 +130,7 @@ export default class Cache {
   }
 
   close(): void {
-    this.batch.flush();
-    this.db.close();
+    this.#batch.flush();
+    this.#db.close();
   }
 }

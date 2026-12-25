@@ -5,11 +5,11 @@ import type Tile from '../utils/Tile.ts';
 import DatabasePackager from './DatabasePackager.ts';
 
 export default class MBTilesPackager extends DatabasePackager {
-  private metadataStatement!: StatementSync;
+  #metadataStatement!: StatementSync;
 
-  private insertStatement!: StatementSync;
+  #insertStatement!: StatementSync;
 
-  private selectStatement!: StatementSync;
+  #selectStatement!: StatementSync;
 
   constructor(fileName: string) {
     super(format({name: fileName, ext: '.mbtiles'}));
@@ -25,13 +25,13 @@ export default class MBTilesPackager extends DatabasePackager {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS metadata (name text, value text, PRIMARY KEY (name));',
     );
-    this.metadataStatement = this.db.prepare(
+    this.#metadataStatement = this.db.prepare(
       'INSERT or REPLACE INTO metadata(name, value) VALUES($name, $value);',
     );
-    this.insertStatement = this.db.prepare(
+    this.#insertStatement = this.db.prepare(
       'INSERT or REPLACE INTO tiles (tile_column, tile_row, zoom_level, tile_data) VALUES ($tile_column, $tile_row, $zoom_level, $tile_data);',
     );
-    this.selectStatement = this.db.prepare(
+    this.#selectStatement = this.db.prepare(
       'SELECT COUNT(*) AS result FROM tiles WHERE tile_column = $tile_column AND tile_row = $tile_row and zoom_level = $zoom_level;',
     );
     const name = basename(this.fileName);
@@ -63,7 +63,7 @@ export default class MBTilesPackager extends DatabasePackager {
     }
 
     const $tile_row = (1 << zoom) - y - 1;
-    const row = this.selectStatement.get({
+    const row = this.#selectStatement.get({
       $tile_column: x,
       $tile_row,
       $zoom_level: zoom,
@@ -74,7 +74,7 @@ export default class MBTilesPackager extends DatabasePackager {
   override addTile({x, y, zoom}: Tile, $tile_data: Uint8Array): void {
     const $tile_row = (1 << zoom) - y - 1;
     this.batch.write(() => {
-      this.insertStatement.run({
+      this.#insertStatement.run({
         $tile_column: x,
         $tile_row,
         $zoom_level: zoom,
@@ -85,7 +85,7 @@ export default class MBTilesPackager extends DatabasePackager {
 
   setMetadata($name: string, $value?: string): void {
     this.batch.write(() => {
-      this.metadataStatement.run({
+      this.#metadataStatement.run({
         $name,
         // Null binds; undefined is rejected by the driver
         $value: $value ?? null,
