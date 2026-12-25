@@ -6,8 +6,9 @@ import JobStore from './JobStore.ts';
 import {observeJob, observeJobRejected} from './metrics.ts';
 import {getPackager} from './packagers/index.ts';
 import {getRouteSource} from './routeSources/index.ts';
+import UploadSource, {type UploadedRoute} from './routeSources/uploadSource.ts';
 import {getTileSource} from './tileSources/index.ts';
-import type {TileCounts} from './types.ts';
+import type {RouteSource, TileCounts} from './types.ts';
 import {generateId} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
 
@@ -17,6 +18,7 @@ const outputDir = 'output';
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface DownloadRequest {
+  route?: UploadedRoute;
   inputFiles?: string[];
   routeAttribution?: string;
   relationId?: number;
@@ -51,15 +53,33 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function generateOutputName(
-  [firstInput]: string[],
-  sourceName: string,
-  minZoom: number,
-  maxZoom: number,
-): string {
-  const ext = extname(firstInput);
-  const fileName = basename(firstInput, ext);
-  return `${fileName} - ${sourceName} - ${minZoom}-${maxZoom}`;
+function createRouteSource({
+  route,
+  inputFiles,
+  routeAttribution,
+  relationId,
+}: DownloadRequest): RouteSource {
+  if (route) {
+    return new UploadSource(route, routeAttribution);
+  }
+
+  return inputFiles
+    ? getRouteSource('localFile', {inputFiles, routeAttribution})
+    : getRouteSource('osmRelation', relationId!);
+}
+
+function getRouteName({
+  route,
+  inputFiles,
+  relationId,
+}: DownloadRequest): string {
+  if (route) {
+    return route.name;
+  }
+
+  return inputFiles
+    ? basename(inputFiles[0], extname(inputFiles[0]))
+    : `relation-${relationId}`;
 }
 
 /*
@@ -217,9 +237,6 @@ export default class DownloadManager {
 
   #launch(request: DownloadRequest, attempts: number, jobId?: string): string {
     const {
-      inputFiles,
-      routeAttribution,
-      relationId,
       sourceType,
       sourceName,
       sourceFile,
@@ -229,9 +246,7 @@ export default class DownloadManager {
       outputFile,
       ownFolder = false,
     } = request;
-    const routeSource = inputFiles
-      ? getRouteSource('localFile', {inputFiles, routeAttribution})
-      : getRouteSource('osmRelation', relationId!);
+    const routeSource = createRouteSource(request);
     const tileSource = getTileSource(
       sourceType,
       sourceName ?? sourceFile ?? '',
@@ -240,19 +255,9 @@ export default class DownloadManager {
       throw new Error(`Unknown source type "${sourceType}"`);
     }
 
-    /*
-     * Defaulted here rather than in the destructuring pattern, where it read
-     * `inputFiles` — the parameter it sits beside — and so threw on the OSM
-     * relation path, which has none.
-     */
     const name =
       outputFile ??
-      generateOutputName(
-        inputFiles ?? [`relation-${relationId}`],
-        sourceName ?? sourceType,
-        minZoom,
-        maxZoom,
-      );
+      `${getRouteName(request)} - ${sourceName ?? sourceType} - ${minZoom}-${maxZoom}`;
     /*
      * Worked out before the packager exists, because opening it creates the
      * file, and the id is part of where that file goes.
