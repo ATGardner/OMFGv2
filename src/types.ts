@@ -28,13 +28,9 @@ export interface TileSource {
   readonly id: string;
 
   /*
-   * `Address` and `attribution` come from sources.json and so only exist on
-   * the WMTS sources. `MBTilesPackager` writes both into its metadata table
-   * and has always had to cope with their absence for the FS and MB sources —
-   * now the type says so.
+   * Comes from sources.json and so only exists on the WMTS sources.
+   * `MBTilesPackager` writes it into its metadata table.
    */
-  readonly Address?: string;
-
   readonly attribution?: string;
 
   init(): void | Promise<void>;

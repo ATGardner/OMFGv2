@@ -1,8 +1,25 @@
 import type {StatementSync} from 'node:sqlite';
-import {basename, extname, format} from 'path';
+import {basename, format} from 'path';
 import type {TileSource} from '../types.ts';
 import type Tile from '../utils/Tile.ts';
 import DatabasePackager from './DatabasePackager.ts';
+
+/*
+ * Told by the first bytes of a tile rather than by its address, which can have
+ * no extension, or the wrong one.
+ */
+function getImageFormat(tile: Uint8Array): string | undefined {
+  const start = Buffer.from(tile.subarray(0, 12)).toString('latin1');
+  if (start.startsWith('\x89PNG')) {
+    return 'png';
+  }
+
+  if (start.startsWith('\xff\xd8\xff')) {
+    return 'jpg';
+  }
+
+  return /^RIFF.{4}WEBP$/s.test(start) ? 'webp' : undefined;
+}
 
 export default class MBTilesPackager extends DatabasePackager {
   #metadataStatement!: StatementSync;
@@ -44,15 +61,6 @@ export default class MBTilesPackager extends DatabasePackager {
      */
     this.setMetadata('version', '1');
     this.setMetadata('description', name);
-    /*
-     * Only the WMTS sources carry an `Address` to read an extension off — an
-     * FS or MBTiles source has none, and writes no `format` rather than
-     * throwing on `extname(undefined)`.
-     */
-    if (source?.Address) {
-      this.setMetadata('format', extname(source.Address).slice(1));
-    }
-
     this.setMetadata('attribution', source?.attribution);
     this.setMetadata('locale', 'en-US');
   }
@@ -93,10 +101,27 @@ export default class MBTilesPackager extends DatabasePackager {
     });
   }
 
+  /*
+   * A source can mix formats, but there is room for only one here, so it is
+   * that of the highest zoom level, which has the most tiles. The subquery
+   * finds the tile by the index, without reading all the images.
+   */
+  #setFormat(): void {
+    const row = this.db
+      .prepare(
+        'SELECT tile_data FROM tiles WHERE rowid = (SELECT rowid FROM tiles ORDER BY zoom_level DESC LIMIT 1);',
+      )
+      .get();
+    if (row) {
+      this.setMetadata('format', getImageFormat(row.tile_data as Uint8Array));
+    }
+  }
+
   override close(
     routeAttribution?: string,
     tileAttribution?: string,
   ): Promise<string> {
+    this.#setFormat();
     return this.closeDatabase('Orux', routeAttribution, tileAttribution);
   }
 }

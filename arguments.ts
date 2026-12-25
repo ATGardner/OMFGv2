@@ -15,8 +15,8 @@ export function getParser(processArgs: string[] = [], needsRoute = true) {
   return parser(processArgs)
     .usage('Usage: $0 [options]')
     .example(
-      'node $0 -i "input1.gpx" "input2.kml" -s OpenStreetMap',
-      'Download tiles 10-15 along the coordinates from both input files, from OpenStreetMap default tile server',
+      'node $0 -i "input1.gpx" "input2.kml" --sn OpenTopoMap',
+      'Download tiles 10-15 along the coordinates from both input files, from the OpenTopoMap tile server',
     )
     .options({
       inputFiles: {
