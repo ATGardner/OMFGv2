@@ -20,7 +20,7 @@ async function run(request: Partial<DownloadRequest>): Promise<unknown> {
     outputType: 'MBTiles',
     ...request,
   });
-  return downloadManager.awaitDownload(id);
+  return await downloadManager.awaitDownload(id);
 }
 
 describe('Output location', () => {
@@ -41,12 +41,11 @@ describe('Output location', () => {
 
   it('keeps jobs that share a file name apart', async () => {
     const name = 'route - tiles - 10-10 - Orux.zip';
-    const files = [
-      await run({inputFiles: ['a/route.gpx'], ownFolder: true}),
-      await run({inputFiles: ['b/route.gpx'], ownFolder: true}),
-    ] as string[];
-    assert.notEqual(files[0], files[1]);
-    for (const file of files) {
+    // One after the other, since the manager runs a single job at a time.
+    const first = await run({inputFiles: ['a/route.gpx'], ownFolder: true});
+    const second = await run({inputFiles: ['b/route.gpx'], ownFolder: true});
+    assert.notEqual(first, second);
+    for (const file of [first, second] as string[]) {
       assert.match(file, /^output\/[0-9a-f]{32}\//);
       assert.ok(file.endsWith(`/${name}`));
       assert.ok(existsSync(file));

@@ -30,7 +30,7 @@ describe('parseHttpRequest', () => {
     'a tile folder': {...valid, sourceType: 'FS', sourceName: '/etc'},
     'a tile database': {...valid, st: 'MB', sf: '/etc/passwd'},
     'a config file to load': {...valid, extends: './package.json'},
-    'a missing body': undefined,
+    'a missing body': null,
     'a body that is not an object': [valid],
   };
   for (const [name, body] of Object.entries(rejected)) {

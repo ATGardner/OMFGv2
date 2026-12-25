@@ -75,15 +75,18 @@ describe('Output', () => {
      * without it this is a read of any file the process can open.
      */
     it('refuses a name that climbs out of the output directory', async () => {
-      for (const path of [
+      const paths = [
         `/output/${id}/..%2F..%2Fsecret.txt`,
         '/output/%2E%2E%2F/secret.txt',
         '/output/..%2Foutput%2F../secret.txt',
-      ]) {
-        const response = await get(path);
-        assert.ok([403, 404].includes(response.status), path);
-        assert.doesNotMatch(await response.text(), /not yours/);
+      ];
+      const responses = await Promise.all(paths.map(get));
+      const bodies = await Promise.all(responses.map((r) => r.text()));
+      for (const {status, url} of responses) {
+        assert.ok([403, 404].includes(status), url);
       }
+
+      assert.doesNotMatch(bodies.join(), /not yours/);
     });
 
     // `dotfiles: 'deny'` — a 403 rather than the 404 an ordinary miss gets.

@@ -61,7 +61,7 @@ export default abstract class DatabasePackager implements Packager {
       : '';
     const createdAt = `${new Date().toISOString()}${EOL}`;
     const copyright = `${COPYRIGHT}${tiles}${route}${createdAt}`;
-    return zip(this.fileName, copyright, type);
+    return await zip(this.fileName, copyright, type);
   }
 
   abstract close(

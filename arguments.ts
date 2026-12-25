@@ -164,11 +164,14 @@ export async function parseHttpRequest(
   }
 
   // The other source types read their tiles from a path on this machine.
-  if (request.sourceType !== 'WMTS' || request.sourceFile !== undefined) {
+  if (request.sourceType !== 'WMTS' || request.sourceFile) {
     throw new BadRequestError('Only WMTS sources are supported over HTTP');
   }
 
-  if (request.outputFile !== undefined && !isPlainName(request.outputFile)) {
+  if (
+    typeof request.outputFile !== 'undefined' &&
+    !isPlainName(request.outputFile)
+  ) {
     throw new BadRequestError('outputFile must be a plain file name');
   }
 
