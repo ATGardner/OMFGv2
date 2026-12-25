@@ -281,6 +281,57 @@ describe('Utils', () => {
       );
     });
   });
+  describe('extractCoordinates with a maximum gap', () => {
+    const line = (...coordinates: [number, number][]): GeoJsonInput => ({
+      type: 'LineString',
+      coordinates,
+    });
+
+    it('adds evenly spaced points to a long segment', () => {
+      // About 55.4 km from end to end
+      const points = [
+        ...extractCoordinates(line([35, 32], [35, 32.5]), 10_000),
+      ];
+      assert.equal(points.length, 7);
+      assert.deepEqual(points[0], [35, 32]);
+      assert.deepEqual(points[3], [35, 32.25]);
+      assert.deepEqual(points[6], [35, 32.5]);
+    });
+
+    it('leaves a dense line as it is', () => {
+      const input = line([35, 32], [35, 32.001], [35.001, 32.001]);
+      assert.equal([...extractCoordinates(input, 1000)].length, 3);
+    });
+
+    it('takes the short way across the 180th meridian', () => {
+      const input = line([179.9, 0], [-179.9, 0]);
+      const points = [...extractCoordinates(input, 1000)];
+      assert.ok(points.length > 20 && points.length < 30);
+      for (const [lon] of points) {
+        assert.ok(Math.abs(lon) >= 179.9 && Math.abs(lon) <= 180);
+      }
+    });
+
+    it('does not join separate lines or points', () => {
+      const inputs: GeoJsonInput[] = [
+        {
+          type: 'MultiLineString',
+          coordinates: [[[35, 32]], [[35, 32.5]]],
+        },
+        {
+          type: 'MultiPoint',
+          coordinates: [
+            [35, 32],
+            [35, 32.5],
+          ],
+        },
+      ];
+      for (const input of inputs) {
+        assert.equal([...extractCoordinates(input, 1000)].length, 2);
+      }
+    });
+  });
+
   describe('coordinates2Tile', () => {
     it('calculates the right tile by coordinates', () => {
       const result = coordinates2Tile([0, 17], 16);
