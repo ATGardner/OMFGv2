@@ -5,7 +5,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  {ignores: ['cache/', 'output/', 'node_modules/']},
+  {ignores: ['.github/', 'cache/', 'output/', 'node_modules/']},
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   prettierRecommended,
