@@ -60,33 +60,70 @@ trackTileQueue(queue);
 export type GeoJsonInput =
   Geometry | Feature<Geometry | null> | FeatureCollection<Geometry | null>;
 
-export function* extractCoordinates(json: GeoJsonInput): Generator<Position> {
+/*
+ * The line with points added, so that no two in a row are more than `maxGap`
+ * metres apart.
+ */
+function* fillGaps(line: Position[], maxGap: number): Generator<Position> {
+  for (const [i, [lon, lat]] of line.entries()) {
+    if (i > 0) {
+      const [prevLon, prevLat] = line[i - 1];
+      const distance = new LatLon(prevLat, prevLon).distanceTo(
+        new LatLon(lat, lon),
+      );
+      const steps = Math.ceil(distance / maxGap);
+      // The short way round, for a line that crosses the 180th meridian
+      const lonDiff = ((lon - prevLon + 540) % 360) - 180;
+      for (let step = 1; step < steps; step += 1) {
+        const part = step / steps;
+        yield [
+          ((prevLon + lonDiff * part + 540) % 360) - 180,
+          prevLat + (lat - prevLat) * part,
+        ];
+      }
+    }
+
+    yield line[i];
+  }
+}
+
+/*
+ * Every point of the shapes. With a `maxGap`, in metres, lines also get points
+ * in between where theirs are further apart than that. Separate lines and
+ * standalone points are never joined to each other.
+ */
+export function* extractCoordinates(
+  json: GeoJsonInput,
+  maxGap = Infinity,
+): Generator<Position> {
   switch (json.type) {
     case 'Point':
       yield json.coordinates;
       return;
     case 'MultiPoint':
-    case 'LineString':
       yield* json.coordinates;
+      return;
+    case 'LineString':
+      yield* fillGaps(json.coordinates, maxGap);
       return;
     case 'MultiLineString':
     case 'Polygon':
       for (const c of json.coordinates) {
-        yield* c;
+        yield* fillGaps(c, maxGap);
       }
 
       return;
     case 'MultiPolygon':
       for (const outer of json.coordinates) {
         for (const inner of outer) {
-          yield* inner;
+          yield* fillGaps(inner, maxGap);
         }
       }
 
       return;
     case 'GeometryCollection':
       for (const geometry of json.geometries) {
-        yield* extractCoordinates(geometry);
+        yield* extractCoordinates(geometry, maxGap);
       }
 
       return;
@@ -97,13 +134,13 @@ export function* extractCoordinates(json: GeoJsonInput): Generator<Position> {
        * to read `.type` off null.
        */
       if (json.geometry) {
-        yield* extractCoordinates(json.geometry);
+        yield* extractCoordinates(json.geometry, maxGap);
       }
 
       return;
     case 'FeatureCollection':
       for (const feature of json.features) {
-        yield* extractCoordinates(feature);
+        yield* extractCoordinates(feature, maxGap);
       }
   }
 }

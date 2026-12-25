@@ -7,15 +7,23 @@ import type Tile from './utils/Tile.ts';
 
 const logger = getLogger('downloadJob');
 
+/*
+ * Metres. Tiles are collected in a square around each point, whose corners are
+ * BUFFER away. Points a third of that apart give squares that overlap enough
+ * to cover the line in any direction.
+ */
+const BUFFER = 3000;
+const MAX_GAP = BUFFER / 3;
+
 function* extractUniqueTileDefinitions(
   json: FeatureCollection<Geometry | null>,
   minZoom: number,
   maxZoom: number,
 ): Generator<Tile> {
   const tileIds = new Set<string>();
-  const coordinates = extractCoordinates(json);
+  const coordinates = extractCoordinates(json, MAX_GAP);
   for (const coordinate of coordinates) {
-    const tiles = coordinates2Tiles(coordinate, maxZoom, 3000);
+    const tiles = coordinates2Tiles(coordinate, maxZoom, BUFFER);
     for (let tile of tiles) {
       let tileId = tile.toString();
       while (!tileIds.has(tileId) && tile.zoom >= minZoom) {

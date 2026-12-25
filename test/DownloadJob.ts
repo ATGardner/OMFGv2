@@ -3,6 +3,7 @@ import {describe, it} from 'node:test';
 import type {Position} from 'geojson';
 import DownloadJob from '../src/DownloadJob.ts';
 import type {Packager, TileSource} from '../src/types.ts';
+import {coordinates2Tile} from '../src/utils/index.ts';
 import type Tile from '../src/utils/Tile.ts';
 
 // Needs a single tile at zoom 10, and at least one more at zoom 11.
@@ -11,6 +12,7 @@ const point: Position = [34.98, 32.1];
 function createJob(
   coordinates: Position[],
   getTileData: TileSource['getTileData'],
+  type: 'MultiPoint' | 'LineString' = 'MultiPoint',
 ) {
   const calls: string[] = [];
   const packager: Packager = {
@@ -33,7 +35,7 @@ function createJob(
             {
               type: 'Feature',
               properties: {},
-              geometry: {type: 'MultiPoint', coordinates},
+              geometry: {type, coordinates},
             },
           ],
         }),
@@ -84,5 +86,29 @@ describe('DownloadJob', () => {
     const {job, calls} = createJob([], () => data);
     await assert.rejects(job.start(), /no coordinates/);
     assert.deepEqual(calls, []);
+  });
+
+  it('covers the whole line between two distant points', async () => {
+    const requested = new Set<string>();
+    const start = [35, 32];
+    const end = [35.4, 32.4];
+    const {job} = createJob(
+      [start, end],
+      (tile) => {
+        requested.add(tile.toString());
+        return data;
+      },
+      'LineString',
+    );
+    await job.start();
+    // Up to a kilometre or so to either side of the line as well
+    for (let part = 0; part <= 1; part += 0.001) {
+      for (const offset of [-0.01, 0, 0.01]) {
+        const lon = start[0] + (end[0] - start[0]) * part + offset;
+        const lat = start[1] + (end[1] - start[1]) * part - offset;
+        const tile = coordinates2Tile([lon, lat], 11);
+        assert.ok(requested.has(tile.toString()), `${lon}, ${lat}`);
+      }
+    }
   });
 });
