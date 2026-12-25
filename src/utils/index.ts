@@ -142,6 +142,7 @@ export function* extractCoordinates(
       for (const feature of json.features) {
         yield* extractCoordinates(feature, maxGap);
       }
+    // No default
   }
 }
 

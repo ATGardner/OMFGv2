@@ -144,56 +144,52 @@ export default class DownloadJob {
     logger.verbose(`Downloading ${total} tiles`);
     let percent = 0;
     let lastError = '';
-    const promises = [];
     await this.#tileSource.init();
     this.#packager.init(this.#tileSource);
-    for (const td of tileDefinitions) {
-      const tilePromise = (async () => {
-        try {
-          if (this.#packager.hasTile(td)) {
-            observeTileProcessed('packaged');
-            counters.incrementDone();
-            return;
-          }
+    const promises = tileDefinitions.map(async (td) => {
+      try {
+        if (this.#packager.hasTile(td)) {
+          observeTileProcessed('packaged');
+          counters.incrementDone();
+          return;
+        }
 
-          const data = await this.#tileSource.getTileData(td);
-          if (data) {
-            this.#packager.addTile(td, data);
-            /*
-             * `fetched` covers both a real download and a tile the source
-             * served out of its own SQLite cache — from here the two are
-             * one call. The split is recoverable anyway: only a download
-             * observes `omfg_tile_download_duration_seconds`, so the two
-             * counts side by side give the cache hit rate.
-             */
-            observeTileProcessed('fetched');
-            counters.incrementDone();
-          } else {
-            observeTileProcessed('failed');
-            counters.incrementFailed();
-          }
-        } catch (error) {
+        const data = await this.#tileSource.getTileData(td);
+        if (data) {
+          this.#packager.addTile(td, data);
           /*
-           * The reason goes in the message rather than beside it: a trailing
-           * string argument is not metadata winston knows what to do with,
-           * and it dropped it — so this line read `Failed getting tile
-           * 5/12/9` and never said why. An Error passed here instead is
-           * unpacked into a `stack` field by the logger's `errors` format.
+           * `fetched` covers both a real download and a tile the source
+           * served out of its own SQLite cache — from here the two are
+           * one call. The split is recoverable anyway: only a download
+           * observes `omfg_tile_download_duration_seconds`, so the two
+           * counts side by side give the cache hit rate.
            */
-          lastError = error instanceof Error ? error.message : String(error);
-          logger.error(`Failed getting tile ${td.toString()}: ${lastError}`);
+          observeTileProcessed('fetched');
+          counters.incrementDone();
+        } else {
           observeTileProcessed('failed');
           counters.incrementFailed();
-        } finally {
-          const newPercent = counters.percent;
-          if (newPercent > percent) {
-            percent = newPercent;
-            logger.verbose(counters.toString());
-          }
         }
-      })();
-      promises.push(tilePromise);
-    }
+      } catch (error) {
+        /*
+         * The reason goes in the message rather than beside it: a trailing
+         * string argument is not metadata winston knows what to do with,
+         * and it dropped it — so this line read `Failed getting tile
+         * 5/12/9` and never said why. An Error passed here instead is
+         * unpacked into a `stack` field by the logger's `errors` format.
+         */
+        lastError = error instanceof Error ? error.message : String(error);
+        logger.error(`Failed getting tile ${td.toString()}: ${lastError}`);
+        observeTileProcessed('failed');
+        counters.incrementFailed();
+      } finally {
+        const newPercent = counters.percent;
+        if (newPercent > percent) {
+          percent = newPercent;
+          logger.verbose(counters.toString());
+        }
+      }
+    });
 
     await Promise.all(promises);
     /*
