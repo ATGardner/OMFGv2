@@ -1,0 +1,112 @@
+---
+# The list travels through three places that have to agree: the ConfigMap's
+# key, the mount and SOURCES_FILE. Any mismatch still renders valid YAML, and
+# only shows as an app that does not start.
+suite: sources
+templates:
+  - sources.yaml
+  - deployment.yaml
+release:
+  name: test-release
+tests:
+  - it: uses the built-in list by default
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: sources.yaml
+      - notExists:
+          path: spec.template.spec.volumes
+        template: deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+        template: deployment.yaml
+      - notExists:
+          path: spec.template.metadata.annotations
+        template: deployment.yaml
+
+  - it: writes the list as JSON, with the key's name and not its value
+    set: &list
+      sources:
+        - Name: Test
+          Address: https://example.com/${TEST_KEY}/{z}/{x}/{y}.png
+          minZoom: 0
+          maxZoom: 15
+          attribution: A & B
+    template: sources.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-omfgv2-sources
+      - equal:
+          path: data["sources.json"]
+          value: |
+            [
+              {
+                "Address": "https://example.com/${TEST_KEY}/{z}/{x}/{y}.png",
+                "Name": "Test",
+                "attribution": "A \u0026 B",
+                "maxZoom": 15,
+                "minZoom": 0
+              }
+            ]
+
+  - it: mounts the list where SOURCES_FILE says, without any other volume
+    set: *list
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SOURCES_FILE
+            value: /etc/omfgv2/sources.json
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: sources
+              mountPath: /etc/omfgv2
+              readOnly: true
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: sources
+              configMap:
+                name: test-release-omfgv2-sources
+
+  - it: mounts the list next to the persistent volumes
+    set:
+      <<: *list
+      persistence.cache.enabled: true
+      persistence.output.enabled: true
+    template: deployment.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 3
+      - lengthEqual:
+          path: spec.template.spec.containers[0].volumeMounts
+          count: 3
+
+  - it: changes the pod with the list, and keeps the other annotations
+    set:
+      <<: *list
+      podAnnotations:
+        team: maps
+    template: deployment.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/sources"]
+          pattern: ^[0-9a-f]{64}$
+      - equal:
+          path: spec.template.metadata.annotations.team
+          value: maps
+
+  - it: passes the entries of the secret as variables
+    set:
+      sourcesSecret: tile-keys
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: tile-keys

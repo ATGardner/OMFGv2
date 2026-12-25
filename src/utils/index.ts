@@ -213,10 +213,11 @@ export interface DownloadResult {
 
 async function downloadTile(
   address: string,
+  label: string,
   etag?: string,
 ): Promise<DownloadResult> {
   /*
-   * The tile servers in sources.json are somebody else's bandwidth, and the
+   * The tile servers are somebody else's bandwidth, and the
    * OSM usage policy in particular asks for an agent it can identify and
    * contact. Sent on every tile, not just the first: a server that rate limits
    * anonymous traffic does it per request.
@@ -230,7 +231,7 @@ async function downloadTile(
   const newEtag = response.headers.get('etag');
   const lastCheck = response.headers.get('date');
   if (response.status === 304) {
-    logger.verbose(`etag matched, skipped getting data, address: ${address}`);
+    logger.verbose(`etag matched, skipped getting data: ${label}`);
     return {lastCheck, etag: newEtag};
   }
 
@@ -271,8 +272,13 @@ function getErrorCode(error: unknown): string | number | undefined {
   return undefined;
 }
 
+/*
+ * `label` is what the tile is called in the log. The address stays out of it,
+ * because it can have an API key in it.
+ */
 export async function addDownload(
   address: string,
+  label: string,
   etag?: string,
   retry = 0,
 ): Promise<DownloadResult> {
@@ -283,7 +289,7 @@ export async function addDownload(
      * more about our concurrency limit than about the tile server.
      */
     return await queue.add(() =>
-      observeTileDownload(() => downloadTile(address, etag)),
+      observeTileDownload(() => downloadTile(address, label, etag)),
     );
   } catch (error) {
     const code = getErrorCode(error);
@@ -298,12 +304,12 @@ export async function addDownload(
       const timeout = 1000 * Math.min(2 ** retry, 60);
       await setTimeoutAsync(timeout);
       logger.warn(
-        `Retrying ${address}, after waiting ${timeout}ms, ${retry} attempt`,
+        `Retrying ${label}, after waiting ${timeout}ms, ${retry} attempt`,
       );
-      return addDownload(address, etag, retry + 1);
+      return addDownload(address, label, etag, retry + 1);
     }
 
-    logger.error(`Failed downloading ${address}, code: ${code}`, error);
+    logger.error(`Failed downloading ${label}, code: ${code}`, error);
     throw error;
   }
 }

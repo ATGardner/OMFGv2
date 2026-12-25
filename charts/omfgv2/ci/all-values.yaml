@@ -33,6 +33,14 @@ logLevel: info
 outputTtlHours: 6
 maxTiles: 5000000
 
+sources:
+  - Name: Example
+    Address: https://tiles.example.com/${EXAMPLE_KEY}/{z}/{x}/{y}.png
+    minZoom: 0
+    maxZoom: 15
+    attribution: Example
+sourcesSecret: tile-keys
+
 # The ServiceMonitor is the chart's second CRD-backed object, so this is what
 # makes kubeconform check it against the monitoring.coreos.com schema.
 metrics:

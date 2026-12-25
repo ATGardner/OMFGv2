@@ -130,6 +130,7 @@ There is no authentication, so don't expose the API to the internet as it is.
 | `MAX_TILES` | `100000` | How many tiles one API job may need |
 | `OUTPUT_TTL_HOURS` | `24` | How long a finished job and its files are kept |
 | `LOG_LEVEL` | `verbose` | `error`, `warn`, `info` or `verbose` |
+| `SOURCES_FILE` | | A JSON file with [your own tile sources](#use-your-own-list) |
 | `METRICS_ENABLED` | `true` | `false` turns the metrics port off |
 | `METRICS_PORT` | `9091` | Port of the metrics |
 
@@ -146,8 +147,6 @@ For the default `WMTS` source type, `sourceName` is one of:
 
 They are defined in [`sources.json`](src/tileSources/sources.json), with the attribution that goes into the map. Zoom levels outside a source's range are not checked, and their tiles will be missing.
 
-A source with `"disabled": true` in that file cannot be used. `NZ Topo50` and `NZ Topo250` are disabled for now, because they need an API key.
-
 The terms of the providers, as of December 2026:
 
 - [Israel Hiking Map](https://github.com/IsraelHikingMap/Map#tile-access): CC BY-NC-SA 3.0, so not for commercial use. The map has not been updated since April 2024.
@@ -155,6 +154,33 @@ The terms of the providers, as of December 2026:
 - [USGS](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map): public domain.
 
 On the command line you can also use tiles you already have, through `sourceFile`: an `.mbtiles` file with `MB`, or a folder of `{zoom}/{x}/{y}.png` files with `FS`.
+
+### Use your own list
+
+Set `SOURCES_FILE` to a JSON file with the same structure. It replaces the built-in list completely.
+
+An `Address` can hold `${NAME}`, which is replaced with the environment variable of that name, so an API key does not have to be in the file. If the variable is not set, that source is disabled and the others still work. A source with `"disabled": true` cannot be used either.
+
+For example, the New Zealand topographic maps need a [LINZ](https://data.linz.govt.nz/) API key, here in `LINZ_API_KEY`:
+
+```json
+[
+  {
+    "Name": "NZ Topo50",
+    "Address": "https://tiles-[abcd].data-cdn.linz.govt.nz/services;key=${LINZ_API_KEY}/tiles/v4/layer=52343/EPSG:3857/{z}/{x}/{y}.png",
+    "minZoom": 0,
+    "maxZoom": 20,
+    "attribution": "Sourced from LINZ. CC BY 4.0"
+  },
+  {
+    "Name": "NZ Topo250",
+    "Address": "https://tiles-[abcd].data-cdn.linz.govt.nz/services;key=${LINZ_API_KEY}/tiles/v4/layer=52324/EPSG:3857/{z}/{x}/{y}.png",
+    "minZoom": 0,
+    "maxZoom": 20,
+    "attribution": "Sourced from LINZ. CC BY 4.0"
+  }
+]
+```
 
 ## Docker
 
@@ -173,6 +199,22 @@ The volumes keep the tile cache, and the finished maps and job list, when the co
 helm install omfg oci://ghcr.io/atgardner/charts/omfgv2 \
   --set persistence.cache.enabled=true \
   --set persistence.output.enabled=true
+```
+
+To choose the [tile sources](#use-your-own-list), put the list in the chart's `sources` value, as YAML. API keys go in a secret of their own:
+
+```sh
+kubectl create secret generic omfg-tile-keys --from-literal=LINZ_API_KEY=<your key>
+```
+
+```yaml
+sourcesSecret: omfg-tile-keys
+sources:
+  - Name: NZ Topo50
+    Address: https://tiles-[abcd].data-cdn.linz.govt.nz/services;key=${LINZ_API_KEY}/tiles/v4/layer=52343/EPSG:3857/{z}/{x}/{y}.png
+    minZoom: 0
+    maxZoom: 20
+    attribution: Sourced from LINZ. CC BY 4.0
 ```
 
 Without `persistence`, the cache and the maps are lost with the pod. The other settings, such as an Ingress or HTTPRoute, metrics and the Grafana dashboard, are described in [`values.yaml`](charts/omfgv2/values.yaml). An ingress controller may have an upload limit below the app's 25 MB.

@@ -9,7 +9,6 @@ const enabled: SourceDescriptor = {
   minZoom: 0,
   maxZoom: 15,
   attribution: '',
-  type: 'TileServer',
 };
 const sources = [enabled, {...enabled, Name: 'off', disabled: true}];
 

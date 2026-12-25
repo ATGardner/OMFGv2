@@ -34,7 +34,15 @@ spec:
       {{- if and .Values.metrics.enabled .Values.metrics.scrapeAnnotations }}
       {{- $scrapeAnnotations = dict "prometheus.io/scrape" "true" "prometheus.io/path" "/metrics" "prometheus.io/port" (.Values.metrics.port | toString) }}
       {{- end }}
-      {{- with merge (deepCopy (.Values.podAnnotations | default dict)) $scrapeAnnotations }}
+      {{/*
+      The app reads the list only when it starts, and changing a ConfigMap does
+      not restart anything, so a changed list has to change the pod as well.
+      */}}
+      {{- $sourcesAnnotations := dict }}
+      {{- with .Values.sources }}
+      {{- $sourcesAnnotations = dict "checksum/sources" (toJson . | sha256sum) }}
+      {{- end }}
+      {{- with merge (deepCopy (.Values.podAnnotations | default dict)) $scrapeAnnotations $sourcesAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -78,6 +86,17 @@ spec:
             - name: LOG_LEVEL
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.sources }}
+            - name: SOURCES_FILE
+              value: /etc/omfgv2/sources.json
+            {{- end }}
+          {{- with .Values.sourcesSecret }}
+          # Every entry becomes a variable that an Address can name. The ones
+          # above win over an entry of the same name.
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.containerPort }}
@@ -99,8 +118,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if $persistent }}
+          {{- if or $persistent .Values.sources }}
           volumeMounts:
+            {{- if .Values.sources }}
+            - name: sources
+              mountPath: /etc/omfgv2
+              readOnly: true
+            {{- end }}
             {{- range $name, $volume := $volumes }}
             {{- if $volume.enabled }}
             - name: {{ $name }}
@@ -108,8 +132,13 @@ spec:
             {{- end }}
             {{- end }}
           {{- end }}
-      {{- if $persistent }}
+      {{- if or $persistent .Values.sources }}
       volumes:
+        {{- if .Values.sources }}
+        - name: sources
+          configMap:
+            name: {{ include "omfgv2.fullname" . }}-sources
+        {{- end }}
         {{- range $name, $volume := $volumes }}
         {{- if $volume.enabled }}
         - name: {{ $name }}

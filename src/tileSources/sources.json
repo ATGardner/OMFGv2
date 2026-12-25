@@ -4,34 +4,14 @@
     "Address": "https://israelhiking.osm.org.il/Hebrew/Tiles/{zoom}/{x}/{y}.png",
     "minZoom": 7,
     "maxZoom": 16,
-    "attribution": "Tiles © Israel Hiking (https://IsraelHiking.osm.org.il), CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/).",
-    "type": "TileServer"
+    "attribution": "Tiles © Israel Hiking (https://IsraelHiking.osm.org.il), CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/)."
   },
   {
     "Name": "Israel Hiking Map, en",
     "Address": "https://israelhiking.osm.org.il/English/Tiles/{zoom}/{x}/{y}.png",
     "minZoom": 7,
     "maxZoom": 16,
-    "attribution": "Tiles © Israel Hiking (https://IsraelHiking.osm.org.il), CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/).",
-    "type": "TileServer"
-  },
-  {
-    "Name": "NZ Topo50",
-    "disabled": true,
-    "Address": "http://tiles-[abcd].data-cdn.linz.govt.nz/services;key={apiKey}/tiles/v4/layer=52343/EPSG:3857/{z}/{x}/{y}.png",
-    "minZoom": 0,
-    "maxZoom": 20,
-    "attribution": "CC-By Land Information New Zealand. This product uses data sourced from Landcare Research under CC-BY, http://creativecommons.org/licenses/by/3.0/nz/",
-    "type": "TileServer"
-  },
-  {
-    "Name": "NZ Topo250",
-    "disabled": true,
-    "Address": "http://tiles-[abcd].data-cdn.linz.govt.nz/services;key={apiKey}/tiles/v4/layer=52324/EPSG:3857/{z}/{x}/{y}.png",
-    "minZoom": 0,
-    "maxZoom": 20,
-    "attribution": "CC-By Land Information New Zealand. This product uses data sourced from Landcare Research under CC-BY, http://creativecommons.org/licenses/by/3.0/nz/",
-    "type": "TileServer"
+    "attribution": "Tiles © Israel Hiking (https://IsraelHiking.osm.org.il), CC BY-NC-SA 3.0 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Data by OpenStreetMap (https://openstreetmap.org) under ODbL (https://opendatacommons.org/licenses/odbl/summary/)."
   },
   {
     "Name": "OpenTopoMap",
@@ -39,7 +19,6 @@
     "minZoom": 1,
     "maxZoom": 15,
     "attribution": "Map data © OpenStreetMap (https://www.openstreetmap.org/#map=11/50.8287/13.051) under ODbL (https://www.openstreetmap.org/copyright) elevation data by SRTM/ASTER Base map: OpenTopoMap (https://opentopomap.org/)(CC-by-SA (https://creativecommons.org/licenses/by-sa/3.0/))",
-    "type": "TileServer",
     "compress": false
   },
   {
@@ -47,7 +26,6 @@
     "Address": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
     "minZoom": 0,
     "maxZoom": 16,
-    "attribution": "Map services and data available from U.S. Geological Survey, National Geospatial Program (https://www.usgs.gov/)",
-    "type": "TileServer"
+    "attribution": "Map services and data available from U.S. Geological Survey, National Geospatial Program (https://www.usgs.gov/)"
   }
 ]

@@ -28,7 +28,7 @@ export interface TileSource {
   readonly id: string;
 
   /*
-   * Comes from sources.json and so only exists on the WMTS sources.
+   * Comes from the list of sources and so only exists on the WMTS sources.
    * `MBTilesPackager` writes it into its metadata table.
    */
   readonly attribution?: string;
@@ -78,10 +78,10 @@ export interface TileCounts {
 }
 
 /*
- * One entry of src/tileSources/sources.json. `compress` selects `JPEGSource`
- * over a plain `WMTSSource`; `quality` is the JPEG quality that source is
- * re-encoded at, defaulting to 50 when the entry omits it. A `disabled` source
- * stays in the file but cannot be used.
+ * One entry of src/tileSources/sources.json, or of the file that replaces it.
+ * `compress` selects `JPEGSource` over a plain `WMTSSource`; `quality` is the
+ * JPEG quality that source is re-encoded at, defaulting to 50 when the entry
+ * omits it. A `disabled` source stays in the file but cannot be used.
  */
 export interface SourceDescriptor {
   Name: string;
@@ -89,7 +89,6 @@ export interface SourceDescriptor {
   minZoom: number;
   maxZoom: number;
   attribution: string;
-  type: string;
   compress?: boolean;
   quality?: number;
   disabled?: boolean;

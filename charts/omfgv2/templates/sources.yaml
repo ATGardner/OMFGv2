@@ -1,0 +1,14 @@
+{{- if .Values.sources }}
+---
+# The list of tile sources, read by the app through SOURCES_FILE. Any API key
+# is only a ${NAME} here, and comes from the secret named by sourcesSecret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "omfgv2.fullname" . }}-sources
+  labels:
+    {{- include "omfgv2.labels" . | nindent 4 }}
+data:
+  sources.json: |
+    {{- .Values.sources | toPrettyJson | nindent 4 }}
+{{- end }}
