@@ -1,11 +1,9 @@
 ---
-# Deliberately not configurable upwards without thought. DownloadManager keeps
-# its job table in a plain in-memory Map and guards the queue with a
-# process-local `downloading` flag, so a second replica does not share either:
-# a client that POSTs /downloadTiles to one pod and then polls /queue/<id> gets
-# a 404 from the other, and the "one download at a time" limit becomes one per
-# pod. The claims below are ReadWriteOnce on top of that, and the output one
-# is per-pod state besides: only the replica that ran a job holds its zip.
+# Deliberately not configurable upwards without thought. DownloadManager limits
+# itself to one running job per process, and at startup restarts whichever job
+# its database lists as unfinished. Replicas with a database each would answer
+# 404 for each other's jobs, and replicas sharing one would restart a job that
+# another is still running. The claims below are ReadWriteOnce on top of that.
 replicaCount: 1
 
 image:
@@ -74,6 +72,11 @@ containerPort: 3000
 # A level winston does not know is ignored with a warning rather than silencing
 # the logger, so a typo here costs you nothing but the level you asked for.
 logLevel: ""
+
+# How long a finished job, its status and its packaged files are kept. Expired
+# ones are deleted at startup and whenever a new job starts, so on an idle
+# server they can stay longer.
+outputTtlHours: 24
 
 # Prometheus metrics, served on their own listener separate from the API —
 # `ingress` and `httpRoute` send every path to the `http` port, so a /metrics
@@ -175,9 +178,10 @@ persistence:
     mountPath: /service/cache
   # The packaged results. A finished job writes a zip to `output/<id>/` and reports
   # a URL that `GET /output/<id>/<file>` serves it from — the only way the file
-  # leaves the container. Without a volume here, replacing the pod between
-  # "Done" and the client's download loses the zip, and the client's only way
-  # back to it is to run the whole job again.
+  # leaves the container. The job database, `output/jobs.db`, is here too.
+  # Without a volume, replacing the pod loses the zips nobody has downloaded
+  # yet, the status of every job, and the job that was running, which would
+  # otherwise be restarted.
   output:
     enabled: false
     existingClaim: ""
@@ -186,8 +190,7 @@ persistence:
       - ReadWriteOnce
     # A packaged route is tens to hundreds of MB, against a cache measured in
     # whole tile pyramids — so this is smaller than the cache above by design.
-    # Nothing prunes it either, and unlike the cache, nothing here is worth
-    # keeping once the client has its copy.
+    # Files are deleted after outputTtlHours.
     size: 2Gi
     annotations: {}
     #  helm.sh/resource-policy: keep

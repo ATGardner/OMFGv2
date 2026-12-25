@@ -4,11 +4,12 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, before, describe, it} from 'node:test';
-import downloadManager, {type DownloadRequest} from '../src/DownloadManager.ts';
+import DownloadManager, {type DownloadRequest} from '../src/DownloadManager.ts';
 
 const gpx =
   '<gpx version="1.1"><trk><trkseg><trkpt lat="32" lon="35"/></trkseg></trk></gpx>';
 const cwd = process.cwd();
+const downloadManager = new DownloadManager();
 let dir = '';
 
 async function run(request: Partial<DownloadRequest>): Promise<unknown> {

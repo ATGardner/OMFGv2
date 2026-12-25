@@ -45,6 +45,7 @@ describe('Output', () => {
     await writeFile(join(dir, id, packaged), contents);
     // Outside the served root, and named in the traversal case below.
     await writeFile(join(outside, 'secret.txt'), 'not yours');
+    await writeFile(join(dir, 'jobs.db'), 'not yours');
   });
 
   after(async () => {
@@ -78,6 +79,8 @@ describe('Output', () => {
       const paths = [
         `/output/${id}/..%2F..%2Fsecret.txt`,
         '/output/%2E%2E%2F/secret.txt',
+        `/output/${id}/..%2Fjobs.db`,
+        `/output/${id}%2F../jobs.db`,
         '/output/..%2Foutput%2F../secret.txt',
       ];
       const responses = await Promise.all(paths.map(get));

@@ -88,9 +88,3 @@ export interface SourceDescriptor {
   compress?: boolean;
   quality?: number;
 }
-
-export interface JobState {
-  status: string;
-  result?: unknown;
-  code?: number;
-}
