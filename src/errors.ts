@@ -20,10 +20,19 @@ export class NotFoundError extends Error {
 
 /*
  * The request itself is wrong, and sending it again unchanged cannot help.
- * `status` is what the error handler in index.ts answers with.
+ * `status` is what `errorHandler` answers with.
  */
 export class BadRequestError extends Error {
   name = 'BadRequestError';
 
   readonly status = 400;
+}
+
+/*
+ * Not a fault: only one job runs at a time, and this one has to wait for it.
+ */
+export class QueueFullError extends Error {
+  name = 'QueueFullError';
+
+  readonly status = 429;
 }

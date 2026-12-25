@@ -30,6 +30,13 @@ describe('parseHttpRequest', () => {
     'a tile folder': {...valid, sourceType: 'FS', sourceName: '/etc'},
     'a tile database': {...valid, st: 'MB', sf: '/etc/passwd'},
     'a config file to load': {...valid, extends: './package.json'},
+    'no route': {sourceName: 'OpenStreetMap'},
+    'a relation id that is not a number': {...valid, relationId: 'abc'},
+    'two relation ids': {...valid, relationId: [1, 2]},
+    'zoom levels the wrong way round': {...valid, minZoom: 12, maxZoom: 5},
+    'a zoom level that is not a number': {...valid, minZoom: 'abc'},
+    'a zoom level that is not whole': {...valid, maxZoom: 12.5},
+    'an unknown output type': {...valid, outputType: 'PDF'},
     'a missing body': null,
     'a body that is not an object': [valid],
   };

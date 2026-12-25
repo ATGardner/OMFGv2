@@ -1,3 +1,4 @@
+import {BadRequestError} from '../errors.ts';
 import type {SourceDescriptor, TileSource} from '../types.ts';
 import FSSource from './fsSource.ts';
 import JPEGSource from './jpegSource.ts';
@@ -26,7 +27,7 @@ export function getTileSource(
     case 'WMTS': {
       const sourceDescriptor = sources.find(({Name}) => Name === source);
       if (!sourceDescriptor) {
-        throw new Error(`Could not find WMTS source "${source}"`);
+        throw new BadRequestError(`Could not find WMTS source "${source}"`);
       }
 
       return sourceDescriptor.compress
