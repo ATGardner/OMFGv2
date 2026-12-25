@@ -1,16 +1,12 @@
 import crypto from 'crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from 'fs';
+import {createReadStream, createWriteStream, existsSync, mkdirSync} from 'fs';
+import {unlink} from 'fs/promises';
 import {dirname, format, parse} from 'path';
+import {pipeline} from 'stream/promises';
 import {setTimeout as setTimeoutAsync} from 'timers/promises';
+import {ZipEntry, createZipArchive} from 'zlib';
 import LatLon from 'geodesy/latlon-ellipsoidal-vincenty.js';
 import type {Feature, FeatureCollection, Geometry, Position} from 'geojson';
-import JSZip from 'jszip';
 import PQueue from 'p-queue';
 import {
   observeTileBytes,
@@ -329,36 +325,24 @@ export function ensurePath(fileName: string): boolean {
   return false;
 }
 
+/*
+ * Streamed from disk to disk, because a map can be larger than the memory of
+ * the server, and several can be zipped at once. The compression runs outside
+ * the main thread, so the API keeps answering in the meantime.
+ */
 export async function zip(
   fileName: string,
   copyright: string,
   type: string,
 ): Promise<string> {
-  const archive = new JSZip();
   const {dir, base, name} = parse(fileName);
-  const data = readFileSync(fileName);
-  archive.file(base, data);
-  archive.file('copyright.txt', copyright);
-  let done = 0;
-  const content = await archive.generateAsync(
-    {
-      type: 'nodebuffer',
-      compression: 'DEFLATE',
-      compressionOptions: {
-        level: 9,
-      },
-      comment: copyright,
-    },
-    ({percent}) => {
-      const rounded = +percent.toFixed(0);
-      if (rounded > done) {
-        done = rounded;
-        logger.verbose(`Zip progression: ${rounded} %`);
-      }
-    },
-  );
   const zipFileName = format({dir, name: `${name} - ${type}`, ext: '.zip'});
-  writeFileSync(zipFileName, content);
-  unlinkSync(fileName);
+  const notice = await ZipEntry.create('copyright.txt', Buffer.from(copyright));
+  const archive = createZipArchive(
+    [ZipEntry.createStream(base, createReadStream(fileName)), notice],
+    {comment: copyright},
+  );
+  await pipeline(archive, createWriteStream(zipFileName));
+  await unlink(fileName);
   return zipFileName;
 }

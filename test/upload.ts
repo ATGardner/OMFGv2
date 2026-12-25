@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {describe, it} from 'node:test';
-import JSZip from 'jszip';
+import {ZipEntry, createZipArchiveSync} from 'node:zlib';
 import {BadRequestError} from '../src/errors.ts';
 import {type Upload, parseUpload} from '../src/upload.ts';
 
@@ -120,16 +120,38 @@ describe('parseUpload', () => {
   });
 
   it('refuses a KMZ that unzips to far more than its size', async () => {
-    const zip = new JSZip();
-    zip.file('doc.kml', new Uint8Array(101 * 1024 * 1024));
-    const data = await zip.generateAsync({
-      type: 'uint8array',
-      compression: 'DEFLATE',
-    });
+    const size = 101 * 1024 * 1024;
+    const entry = await ZipEntry.create('doc.kml', new Uint8Array(size));
+    const data = Buffer.concat([...createZipArchiveSync([entry])]);
     assert.ok(data.length < 1024 * 1024);
     await assert.rejects(
       upload({'a.kmz': new Uint8Array(data)}),
       /too large once unzipped/,
+    );
+
+    // The same, but it claims to unzip to a single byte
+    const declared = Buffer.alloc(4);
+    declared.writeUInt32LE(size);
+    for (
+      let at = data.indexOf(declared);
+      at >= 0;
+      at = data.indexOf(declared)
+    ) {
+      data.writeUInt32LE(1, at);
+    }
+
+    await assert.rejects(
+      upload({'a.kmz': new Uint8Array(data)}),
+      BadRequestError,
+    );
+  });
+
+  it('refuses a KMZ without a KML file in it', async () => {
+    const entry = await ZipEntry.create('doc.txt', new Uint8Array(1));
+    const data = Buffer.concat([...createZipArchiveSync([entry])]);
+    await assert.rejects(
+      upload({'a.kmz': new Uint8Array(data)}),
+      /no \.kml file inside/,
     );
   });
 });

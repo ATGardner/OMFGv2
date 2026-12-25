@@ -15,7 +15,7 @@ The tiles belong to the providers listed under [Tile sources](#tile-sources), an
 
 ## Install
 
-You need [Node.js](https://nodejs.org/) 26. There is no build step.
+You need [Node.js](https://nodejs.org/) 26.8 or a later 26. There is no build step.
 
 ```sh
 git clone https://github.com/ATGardner/OMFGv2.git
