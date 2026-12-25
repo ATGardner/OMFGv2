@@ -15,6 +15,22 @@ import WMTSSource from './wmtsSource.ts';
  */
 const sources = sourcesJson as SourceDescriptor[];
 
+export function findSource(
+  descriptors: SourceDescriptor[],
+  name: string,
+): SourceDescriptor {
+  const descriptor = descriptors.find(({Name}) => Name === name);
+  if (!descriptor) {
+    throw new BadRequestError(`Could not find WMTS source "${name}"`);
+  }
+
+  if (descriptor.disabled) {
+    throw new BadRequestError(`WMTS source "${name}" is disabled`);
+  }
+
+  return descriptor;
+}
+
 export function getTileSource(
   sourceType: string,
   source: string,
@@ -25,11 +41,7 @@ export function getTileSource(
     case 'FS':
       return new FSSource(source);
     case 'WMTS': {
-      const sourceDescriptor = sources.find(({Name}) => Name === source);
-      if (!sourceDescriptor) {
-        throw new BadRequestError(`Could not find WMTS source "${source}"`);
-      }
-
+      const sourceDescriptor = findSource(sources, source);
       return sourceDescriptor.compress
         ? new JPEGSource(sourceDescriptor)
         : new WMTSSource(sourceDescriptor);
