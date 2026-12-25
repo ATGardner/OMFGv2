@@ -14,9 +14,7 @@ export default async function pngToJpeg(
   quality = DEFAULT_QUALITY,
 ): Promise<Buffer> {
   const png = new PNG(data);
-  const pixels = await new Promise<Uint8Array>((resolve) => {
-    png.decode(resolve);
-  });
+  const pixels = await png.decode();
   return encode({data: pixels, width: png.width, height: png.height}, quality)
     .data;
 }

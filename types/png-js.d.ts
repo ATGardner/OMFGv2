@@ -1,7 +1,7 @@
 /*
  * No types ship with png-js, and it has no @types package. Only the decoding half is
  * declared here — `src/tileSources/pngToJpeg.ts` is the single caller, and it
- * needs the dimensions plus one callback-style decode.
+ * needs the dimensions and the pixels.
  */
 declare module 'png-js' {
   class PNG {
@@ -12,12 +12,11 @@ declare module 'png-js' {
     readonly height: number;
 
     /*
-     * Callback-style, and deliberately not error-first: png-js throws
-     * synchronously out of the constructor on a malformed file rather than
-     * reporting it here. The pixels are RGBA, four bytes per pixel, which is
-     * the layout jpeg-js encodes from.
+     * The pixels are RGBA, four bytes per pixel, which is the layout jpeg-js
+     * encodes from. A file whose header is malformed is refused by the
+     * constructor, and one whose pixels are by this.
      */
-    decode(callback: (pixels: Uint8Array) => void): void;
+    decode(): Promise<Uint8Array>;
   }
 
   export default PNG;
