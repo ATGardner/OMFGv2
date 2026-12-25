@@ -4,18 +4,18 @@ import type Tile from '../utils/Tile.ts';
 type PackagerConstructor = new (fileName: string) => Packager;
 
 export default class MultiPackager implements Packager {
-  private readonly packagers: Packager[];
+  readonly #packagers: Packager[];
 
   constructor(fileName: string, ...Packagers: PackagerConstructor[]) {
-    this.packagers = Packagers.map((P) => new P(fileName));
+    this.#packagers = Packagers.map((P) => new P(fileName));
   }
 
   get fileName(): string[] {
-    return this.packagers.flatMap((p) => p.fileName);
+    return this.#packagers.flatMap((p) => p.fileName);
   }
 
   init(source: TileSource): void {
-    for (const packager of this.packagers) {
+    for (const packager of this.#packagers) {
       packager.init(source);
     }
   }
@@ -26,11 +26,11 @@ export default class MultiPackager implements Packager {
    * them would skip the download the others still need.
    */
   hasTile(tile: Tile): boolean {
-    return this.packagers[0].hasTile(tile);
+    return this.#packagers[0].hasTile(tile);
   }
 
   addTile(tile: Tile, data: Uint8Array): void {
-    for (const packager of this.packagers) {
+    for (const packager of this.#packagers) {
       packager.addTile(tile, data);
     }
   }
@@ -44,7 +44,7 @@ export default class MultiPackager implements Packager {
     tileAttribution?: string,
   ): Promise<string[]> {
     const results = await Promise.all(
-      this.packagers.map((p) => p.close(routeAttribution, tileAttribution)),
+      this.#packagers.map((p) => p.close(routeAttribution, tileAttribution)),
     );
     return results.flat();
   }

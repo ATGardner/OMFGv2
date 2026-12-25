@@ -4,9 +4,9 @@ import type Tile from '../utils/Tile.ts';
 import DatabasePackager from './DatabasePackager.ts';
 
 export default class BCNavPackager extends DatabasePackager {
-  private insertStatement!: StatementSync;
+  #insertStatement!: StatementSync;
 
-  private selectStatement!: StatementSync;
+  #selectStatement!: StatementSync;
 
   constructor(fileName: string) {
     super(format({name: fileName, ext: '.sqlitedb'}));
@@ -18,10 +18,10 @@ export default class BCNavPackager extends DatabasePackager {
     );
     this.db.exec('CREATE INDEX IF NOT EXISTS IND on tiles (x, y, z, s);');
     this.db.exec('CREATE TABLE IF NOT EXISTS info (minzoom int, maxzoom int)');
-    this.insertStatement = this.db.prepare(
+    this.#insertStatement = this.db.prepare(
       'INSERT OR REPLACE INTO tiles (x, y, z, s, image) VALUES ($x, $y, $z, 0, $image);',
     );
-    this.selectStatement = this.db.prepare(
+    this.#selectStatement = this.db.prepare(
       'SELECT COUNT(*) AS result FROM tiles WHERE x = $x AND y = $y and z = $z;',
     );
   }
@@ -32,7 +32,7 @@ export default class BCNavPackager extends DatabasePackager {
     }
 
     const $z = 17 - zoom;
-    const row = this.selectStatement.get({
+    const row = this.#selectStatement.get({
       $x: x,
       $y: y,
       $z,
@@ -43,7 +43,7 @@ export default class BCNavPackager extends DatabasePackager {
   override addTile({x, y, zoom}: Tile, $image: Uint8Array): void {
     const $z = 17 - zoom;
     this.batch.write(() => {
-      this.insertStatement.run({
+      this.#insertStatement.run({
         $x: x,
         $y: y,
         $z,

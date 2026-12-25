@@ -4,21 +4,21 @@ import {fetchRelation} from '../osm/osmApi.ts';
 import type {RouteSource} from '../types.ts';
 
 export default class OSMRelationSource implements RouteSource {
-  private readonly relationId: number;
+  readonly #relationId: number;
 
   readonly routeAttribution: string;
 
   constructor(relationId: number) {
-    this.relationId = relationId;
+    this.#relationId = relationId;
     this.routeAttribution = `https://hiking.waymarkedtrails.org/#route?id=${relationId}`;
   }
 
   get id(): string {
-    return `${this.relationId}`;
+    return `${this.#relationId}`;
   }
 
   async getGeoJson(): Promise<FeatureCollection<Geometry | null>> {
-    const osmJson = await fetchRelation(this.relationId);
+    const osmJson = await fetchRelation(this.#relationId);
     /*
      * `completeFeature` returns a FeatureCollection rather than a bare
      * geometry; `renderTagged` with `excludeWay: false` keeps the tagged
@@ -39,13 +39,13 @@ export default class OSMRelationSource implements RouteSource {
      */
     if (result?.type !== 'FeatureCollection') {
       throw new Error(
-        `Expected a FeatureCollection for relation '${this.relationId}', got '${result?.type}'`,
+        `Expected a FeatureCollection for relation '${this.#relationId}', got '${result?.type}'`,
       );
     }
     return result;
   }
 
   toString(): string {
-    return `${this.relationId}`;
+    return `${this.#relationId}`;
   }
 }

@@ -57,7 +57,7 @@ async function readFile(fileName: string): Promise<NullableFeatureCollection> {
 }
 
 export default class LocalFilesSource implements RouteSource {
-  private readonly inputFiles: string[];
+  readonly #inputFiles: string[];
 
   readonly routeAttribution?: string;
 
@@ -68,16 +68,16 @@ export default class LocalFilesSource implements RouteSource {
     inputFiles: string[];
     routeAttribution?: string;
   }) {
-    this.inputFiles = inputFiles;
+    this.#inputFiles = inputFiles;
     this.routeAttribution = routeAttribution;
   }
 
   get id(): string {
-    return this.inputFiles.join();
+    return this.#inputFiles.join();
   }
 
   async getGeoJson(): Promise<NullableFeatureCollection> {
-    const promises = this.inputFiles.map(readFile);
+    const promises = this.#inputFiles.map(readFile);
     const jsons = await Promise.all(promises);
     return {
       features: jsons.flatMap((j) => j.features),
@@ -86,6 +86,6 @@ export default class LocalFilesSource implements RouteSource {
   }
 
   toString(): string {
-    return this.inputFiles.join();
+    return this.#inputFiles.join();
   }
 }
