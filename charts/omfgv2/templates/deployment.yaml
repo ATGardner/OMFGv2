@@ -68,6 +68,9 @@ spec:
               value: {{ .Values.metrics.port | quote }}
             - name: OUTPUT_TTL_HOURS
               value: {{ .Values.outputTtlHours | quote }}
+            # `int64` because Helm reads a large number as 1e+06
+            - name: MAX_TILES
+              value: {{ .Values.maxTiles | int64 | quote }}
             {{- with .Values.logLevel }}
             # Only when set, unlike the metrics pair above: the app's default
             # is the one this chart wants, so there is nothing to override

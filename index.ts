@@ -44,6 +44,7 @@ function openJobStore(): JobStore {
 const downloadManager = new DownloadManager({
   store: openJobStore(),
   ttlMs: (Number(process.env.OUTPUT_TTL_HOURS) || 24) * 60 * 60 * 1000,
+  maxTiles: Number(process.env.MAX_TILES) || 100_000,
 });
 
 /*

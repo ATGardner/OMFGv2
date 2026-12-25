@@ -31,6 +31,7 @@ containerPort: 8080
 logLevel: info
 
 outputTtlHours: 6
+maxTiles: 5000000
 
 # The ServiceMonitor is the chart's second CRD-backed object, so this is what
 # makes kubeconform check it against the monitoring.coreos.com schema.

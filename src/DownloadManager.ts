@@ -98,6 +98,8 @@ export interface DownloadManagerOptions {
   store?: JobStore;
   // How long a finished job and its files are kept
   ttlMs?: number;
+  // How many tiles one job may need
+  maxTiles?: number;
 }
 
 export default class DownloadManager {
@@ -105,14 +107,18 @@ export default class DownloadManager {
 
   readonly #ttlMs: number;
 
+  readonly #maxTiles?: number;
+
   #running: RunningJob | null = null;
 
   constructor({
     store = new JobStore(),
     ttlMs = DEFAULT_TTL_MS,
+    maxTiles,
   }: DownloadManagerOptions = {}) {
     this.#store = store;
     this.#ttlMs = ttlMs;
+    this.#maxTiles = maxTiles;
   }
 
   /*
@@ -288,6 +294,7 @@ export default class DownloadManager {
       packager,
       minZoom,
       maxZoom,
+      this.#maxTiles,
     );
     this.#store.start(id, request, attempts);
     const finished = this.#run(id, job);
