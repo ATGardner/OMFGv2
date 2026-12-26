@@ -7,6 +7,7 @@ import {
   pollDelay,
 } from './progress.js';
 import {readTrail} from './trail.js';
+import {formatView, parseView} from './view.js';
 import {coverRanges, limitRange} from './zooms.js';
 
 const RETRY_DELAY = 10_000;
@@ -17,16 +18,36 @@ const form = $('form');
 const minZoom = $('minZoom');
 const maxZoom = $('maxZoom');
 
-const trailMap = createTrailMap($('map'), $('panel'));
+const startView = parseView(location.search);
+const trailMap = createTrailMap($('map'), $('panel'), startView);
 
 let sources = [];
 // What was asked for, also while the selected source does not have all of it
-let wantedZooms = {minZoom: 10, maxZoom: 15};
+let wantedZooms = startView.zooms ?? {minZoom: 10, maxZoom: 15};
 // Tells the files that are selected now from those before them
 let latestTrail = 0;
 let timer = null;
 // Tells an answer to an earlier poll from one that is still wanted
 let latestPoll = 0;
+
+/*
+ * Keeps the address up to date, so that a reload, a bookmark or another computer
+ * gets the same view. Replaced rather than added to the history, or the back
+ * button would go through every move of the map.
+ */
+function showView() {
+  const view = trailMap.getView();
+  $('shownZoom').textContent = view.zoom;
+  const source = getSource();
+  if (source) {
+    const search = formatView({
+      ...view,
+      zooms: {minZoom: minZoom.value, maxZoom: maxZoom.value},
+      source: source.name,
+    });
+    history.replaceState(history.state, '', search + location.hash);
+  }
+}
 
 function showFormError(message) {
   $('formError').textContent = message;
@@ -80,6 +101,7 @@ function moveZoom(input) {
     getSource(),
   );
   showZooms(wantedZooms);
+  showView();
 }
 
 function showSource() {
@@ -91,9 +113,10 @@ function showSource() {
   $('limits').textContent = describeZooms(source);
   showZooms(limitRange(wantedZooms, source));
   trailMap.showSource(source);
+  showView();
 }
 
-async function showTrail() {
+async function showTrail(goThere) {
   const files = [...$('files').files];
   latestTrail += 1;
   const thisTrail = latestTrail;
@@ -111,7 +134,7 @@ async function showTrail() {
   }
 
   try {
-    trailMap.showTrail(shapes.filter(Boolean));
+    trailMap.showTrail(shapes.filter(Boolean), goThere);
   } catch {
     problems.push('The trail has a location that cannot be shown.');
   }
@@ -149,6 +172,10 @@ async function loadSources() {
   $('lowest').textContent = scale.minZoom;
   $('highest').textContent = scale.maxZoom;
   $('source').replaceChildren(...sources.map(({name}) => new Option(name)));
+  if (sources.some(({name}) => name === startView.source)) {
+    $('source').value = startView.source;
+  }
+
   showSource();
 }
 
@@ -401,7 +428,7 @@ function showPage() {
 
 form.addEventListener('submit', submit);
 $('source').addEventListener('change', showSource);
-$('files').addEventListener('change', showTrail);
+$('files').addEventListener('change', () => showTrail(true));
 for (const input of [minZoom, maxZoom]) {
   input.addEventListener('input', () => moveZoom(input));
 }
@@ -417,10 +444,12 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-trailMap.onZoom((zoom) => {
-  $('shownZoom').textContent = zoom;
-});
+trailMap.onMove(showView);
+showView();
 showPage();
 loadSources();
-// A browser can keep the files of the form when the page is reloaded.
-showTrail();
+/*
+ * A browser can keep the files of the form when the page is reloaded,
+ * and the address has the place that was shown.
+ */
+showTrail(startView.zoom === undefined);

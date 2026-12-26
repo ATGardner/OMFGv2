@@ -57,7 +57,7 @@ Downloaded tiles are cached in `cache/`, so running the same route again is quic
 
 ## Web form
 
-`npm start` also serves a form at <http://localhost:3000/>. Choose the trail files, and the browser shows them on the map right away, before anything is uploaded. Then choose a map, the zoom levels and the format. Before the job starts, the page shows how many tiles it needs and roughly how long that takes. After that it shows the time left, and then the download links. The job's id is in the address, so you can close the page and come back to it later.
+`npm start` also serves a form at <http://localhost:3000/>. Choose the trail files, and the browser shows them on the map right away, before anything is uploaded. Then choose a map, the zoom levels and the format. Before the job starts, the page shows how many tiles it needs and roughly how long that takes. After that it shows the time left, and then the download links. The job's id is in the address, so you can close the page and come back to it later. So are the place and zoom level that the map shows, the source and the zoom levels to download, but not the trail, which stays in your browser until you create the map.
 
 The page gets the tiles of its map from this server, so API keys stay hidden, and the tiles you look at end up in the cache too.
 
