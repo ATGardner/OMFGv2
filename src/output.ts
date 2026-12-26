@@ -1,6 +1,6 @@
 import {basename, dirname, resolve} from 'path';
 import {Router} from 'express';
-import rateLimit from 'express-rate-limit';
+import {rateLimit} from 'express-rate-limit';
 import {getLogger} from './utils/logging.ts';
 
 const logger = getLogger('output');
