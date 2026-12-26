@@ -89,6 +89,19 @@ maxTiles: 100000
 maxRunningJobs: 3
 maxWaitingJobs: 10
 
+# What happens to downloaded tiles. The cache is cleaned at startup, once a day
+# and after every job. Fractions are fine.
+tileCache:
+  # How long a tile is used before the app asks its source whether it changed.
+  freshDays: 7
+  # A tile that nobody asked for in this many days is deleted, even if it is up
+  # to date. 0 keeps them.
+  unusedDays: 30
+  # The size of the whole cache, in GB. Above it, the tiles that were not used
+  # for the longest time are deleted. Keep it below persistence.cache.size,
+  # because a job can go over it until it ends. 0 means no limit.
+  maxGb: 4
+
 # The tile sources that a job can use. Empty means the list built into the
 # image, src/tileSources/sources.json. Setting this replaces that list
 # completely, so repeat the entries you want to keep.
@@ -202,8 +215,8 @@ metrics:
 #                  directory silently ephemeral.
 persistence:
   # The tile cache. Every tile the app downloads is written to a per-source
-  # SQLite database under `cache/`, and re-used for a day before it is even
-  # revalidated — so without a volume here, replacing the pod throws away the
+  # SQLite database under `cache/`, and re-used for as long as `tileCache`
+  # above says — so without a volume here, replacing the pod throws away the
   # work and re-downloads every tile from the upstream tile server on the next
   # job.
   cache:
@@ -213,7 +226,8 @@ persistence:
     accessModes:
       - ReadWriteOnce
     # Tiles are 5-15KB each and a job covers thousands of them across the zoom
-    # range, so this fills faster than a log volume would. Nothing prunes it.
+    # range, so this fills faster than a log volume would. `tileCache.maxGb` is what
+    # keeps it from running full, so change the two together.
     size: 5Gi
     annotations: {}
     #  helm.sh/resource-policy: keep

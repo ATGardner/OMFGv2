@@ -53,7 +53,7 @@ It prints the names of the files it wrote, which are in `output/` unless you set
 | `--outputFile`, `--of` | | Path of the output, without an extension |
 | `--config` | | A JSON file with any of these options |
 
-Downloaded tiles are cached in `cache/`, so running the same route again is quick. Nothing deletes them.
+Downloaded tiles are cached in `cache/`, so running the same route again is quick. After a week, a tile's source is asked whether it changed. The command line never deletes tiles, but [the server does](#tile-cache).
 
 ## Web form
 
@@ -160,11 +160,23 @@ There is no authentication, so don't expose the API to the internet as it is.
 | `MAX_TILES` | `100000` | How many tiles one API job may need |
 | `MAX_RUNNING_JOBS` | `3` | How many API jobs run at the same time |
 | `MAX_WAITING_JOBS` | `10` | How many more can wait. `0` refuses a job that cannot start at once |
+| `CACHE_FRESH_DAYS` | `7` | How long a cached tile is used before its source is asked whether it changed |
+| `CACHE_UNUSED_DAYS` | `30` | A tile that nobody asked for in this time is deleted. `0` keeps them |
+| `CACHE_MAX_GB` | `4` | Size limit of the [tile cache](#tile-cache). `0` means no limit |
 | `OUTPUT_TTL_HOURS` | `24` | How long a finished job and its files are kept |
 | `LOG_LEVEL` | `verbose` | `error`, `warn`, `info` or `verbose` |
 | `SOURCES_FILE` | | A JSON file with [your own tile sources](#use-your-own-list) |
 | `METRICS_ENABLED` | `true` | `false` turns the metrics port off |
 | `METRICS_PORT` | `9091` | Port of the metrics |
+
+### Tile cache
+
+The server cleans `cache/` when it starts, once a day, and after every job:
+
+1. It deletes the tiles that nobody asked for in `CACHE_UNUSED_DAYS`, even if they are up to date.
+2. If all the tiles together still take more than `CACHE_MAX_GB`, it deletes those that were not used for the longest time.
+
+The cache can go over its limit until a job ends, so leave some room on the disk. Tiles from before version 3 count as used on the day that the new version first runs. Their files do not get smaller when tiles are deleted, but the space is used again for new tiles of the same source.
 
 ## Tile sources
 
