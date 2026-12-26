@@ -39,6 +39,12 @@ export interface TileSource {
     tile: Tile,
   ): Uint8Array | undefined | Promise<Uint8Array | undefined>;
 
+  /*
+   * Roughly how many milliseconds a new job would take to get these tiles.
+   * Only the sources that download have something to go by.
+   */
+  estimate?(tiles: Tile[]): number;
+
   close?(): void | Promise<void>;
 }
 

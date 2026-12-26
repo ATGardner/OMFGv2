@@ -13,7 +13,9 @@ export function getFresh(cached?: CachedTile): Uint8Array | undefined {
     : undefined;
 }
 
-export type Download = typeof downloadTile;
+export type Download = (
+  ...args: [address: string, label: string, etag?: string]
+) => ReturnType<typeof downloadTile>;
 
 /*
  * One tile server and its cache. Shared by all the jobs that use it, which

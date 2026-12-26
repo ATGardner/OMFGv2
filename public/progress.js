@@ -23,6 +23,34 @@ export function describePosition(position) {
 }
 
 /**
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function describeSize(bytes) {
+  const [unit, divisor] = [
+    ['GB', 1e9],
+    ['MB', 1e6],
+  ].find(([, size]) => bytes >= size) ?? ['kB', 1e3];
+  const amount = bytes / divisor;
+  return `${amount < 10 ? amount.toFixed(1) : Math.round(amount)} ${unit}`;
+}
+
+/**
+ * @param {number} duration in milliseconds
+ * @returns {string}
+ */
+export function describeDuration(duration) {
+  if (duration < MINUTE) {
+    return 'Less than a minute';
+  }
+
+  const minutes = Math.round(duration / MINUTE);
+  return minutes < 60
+    ? `About ${minutes} min`
+    : `About ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/**
  * @param {number | null} timeLeft the server's estimate in milliseconds
  * @returns {string}
  */
@@ -36,14 +64,5 @@ export function describeTimeLeft(timeLeft) {
     return 'Packing the files.';
   }
 
-  if (timeLeft < MINUTE) {
-    return 'Less than a minute left.';
-  }
-
-  const minutes = Math.round(timeLeft / MINUTE);
-  if (minutes < 60) {
-    return `About ${minutes} min left.`;
-  }
-
-  return `About ${Math.floor(minutes / 60)} h ${minutes % 60} min left.`;
+  return `${describeDuration(timeLeft)} left.`;
 }

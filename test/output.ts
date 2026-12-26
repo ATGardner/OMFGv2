@@ -5,7 +5,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, before, describe, it} from 'node:test';
 import express from 'express';
-import {createOutputRouter, toDownloadUrls} from '../src/output.ts';
+import {
+  createOutputRouter,
+  getDownloadSizes,
+  toDownloadUrls,
+} from '../src/output.ts';
 
 /*
  * A real listening server rather than a hand-rolled req/res pair, for the same
@@ -96,6 +100,17 @@ describe('Output', () => {
     it('refuses a dotfile', async () => {
       const response = await get(`/output/${id}/.hidden`);
       assert.equal(response.status, 403);
+    });
+  });
+
+  describe('getDownloadSizes', () => {
+    it('gives the bytes of each file, or null if it is gone', () => {
+      const files = [packaged, 'gone.zip'].map((name) => join(dir, id, name));
+      assert.deepEqual(getDownloadSizes('Done', files), [
+        contents.length,
+        null,
+      ]);
+      assert.equal(getDownloadSizes('Pending', 12_345), undefined);
     });
   });
 

@@ -173,4 +173,49 @@ describe('TilesManager', () => {
     first.close();
     second.close();
   });
+
+  it('gets previews, without retrying them', async () => {
+    const manager = new TilesManager();
+    const [tile, other] = getTiles(2);
+    const {signal} = new AbortController();
+    const data = await manager.getPreviewTile(descriptor, tile, signal);
+    assert.equal(new TextDecoder().decode(data), '/10/0/0');
+    await manager.getPreviewTile(descriptor, tile, signal);
+    assert.equal(requests.length, 1);
+
+    answer = () => 503;
+    await assert.rejects(manager.getPreviewTile(descriptor, other, signal));
+    assert.equal(requests.length, 2);
+    assert.equal(manager.pending, 0);
+  });
+
+  it('gives up a preview that nobody waits for any more', async () => {
+    const manager = new TilesManager();
+    const controller = new AbortController();
+    const previews = Promise.allSettled(
+      getTiles(30).map((tile) =>
+        manager.getPreviewTile(descriptor, tile, controller.signal),
+      ),
+    );
+    controller.abort();
+    const results = await previews;
+    assert.ok(results.every(({status}) => status === 'rejected'));
+    assert.ok(requests.length <= 10, `${requests.length} requests`);
+    assert.deepEqual([manager.size, manager.pending], [0, 0]);
+  });
+
+  it('estimates the time from the tiles that are missing', async () => {
+    const manager = new TilesManager();
+    const tiles = getTiles(1000);
+    const source = manager.getSource(descriptor);
+    // 250 ms each until there is something to go by, 10 at a time
+    assert.equal(source.estimate(tiles), 25_000);
+
+    source.init();
+    await getAll(source, tiles.slice(0, 500));
+    assert.equal(source.estimate(tiles.slice(0, 500)), 0);
+    const estimate = source.estimate(tiles);
+    assert.ok(estimate > 0 && estimate < 12_500, `${estimate} ms`);
+    source.close();
+  });
 });

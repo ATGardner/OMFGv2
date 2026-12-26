@@ -1,17 +1,18 @@
 import {rmSync} from 'fs';
 import {basename, extname, join} from 'path';
-import DownloadJob from './DownloadJob.ts';
+import DownloadJob, {collectTiles} from './DownloadJob.ts';
 import {QueueFullError} from './errors.ts';
 import JobStore from './JobStore.ts';
 import {observeJob, observeJobRejected, observeJobsWaiting} from './metrics.ts';
 import {getPackager} from './packagers/index.ts';
 import {getRouteSource} from './routeSources/index.ts';
 import UploadSource, {type UploadedRoute} from './routeSources/uploadSource.ts';
-import {getTileSource} from './tileSources/index.ts';
+import {getPreviewSource, getTileSource} from './tileSources/index.ts';
 import TilesManager from './tileSources/tilesManager.ts';
 import type {RouteSource, TileCounts} from './types.ts';
 import {generateId} from './utils/index.ts';
 import {getLogger} from './utils/logging.ts';
+import type Tile from './utils/Tile.ts';
 
 const logger = getLogger('downloadManager');
 
@@ -44,6 +45,14 @@ export interface JobStatus {
   status?: string;
   result?: unknown;
   tiles?: TileCounts;
+  position?: number;
+}
+
+export interface Estimate {
+  tiles: number;
+  // To download the tiles, without the time in line or the packaging
+  milliseconds: number | null;
+  // The place in line that the job would get, if it cannot start at once
   position?: number;
 }
 
@@ -252,6 +261,41 @@ export default class DownloadManager {
     this.#activate(id);
     this.#startWaiting();
     return id;
+  }
+
+  /*
+   * What `startDownload` would do with this request, without doing it.
+   */
+  async estimateDownload(request: DownloadRequest): Promise<Estimate> {
+    const {id, routeSource, tileSource} = this.#plan(request);
+    const tiles = await collectTiles(
+      await routeSource.getGeoJson(),
+      request.minZoom,
+      request.maxZoom,
+      this.#maxTiles,
+    );
+    const mustWait =
+      !this.#active.has(id) && this.#active.size >= this.#maxRunning;
+    return {
+      tiles: tiles.length,
+      milliseconds: tileSource.estimate?.(tiles) ?? null,
+      ...(mustWait && {position: this.#getWaiting().length + 1}),
+    };
+  }
+
+  /*
+   * A tile for the map in the browser, from the same cache as the jobs.
+   */
+  async getPreviewTile(
+    sourceName: string,
+    tile: Tile,
+    signal: AbortSignal,
+  ): Promise<Uint8Array | undefined> {
+    return await this.#tilesManager.getPreviewTile(
+      getPreviewSource(sourceName, tile.zoom),
+      tile,
+      signal,
+    );
   }
 
   /*

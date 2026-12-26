@@ -14,6 +14,15 @@ const MAX_RETRIES = 15;
 const MAX_BUSY_MS = 50;
 
 /*
+ * Milliseconds per download, for a source that has not been used yet.
+ */
+const DEFAULT_DOWNLOAD_MS = 250;
+// How much one download counts in the average
+const DOWNLOAD_WEIGHT = 0.1;
+// Enough to tell how much of a map is in the cache without reading all of it
+const MAX_SAMPLES = 1000;
+
+/*
  * Something that waits for its turn. Answers whether it uses up one of the
  * downloads, in which case it calls `#release` when it is done with it.
  */
@@ -69,6 +78,8 @@ export interface JobSource extends TileSource {
 
   getTileData(tile: Tile): Promise<Uint8Array | undefined>;
 
+  estimate(tiles: Tile[]): number;
+
   close(): void;
 }
 
@@ -89,6 +100,12 @@ export default class TilesManager {
 
   // Only those with something in them, and the one whose turn it is first
   readonly #lines = new Set<Line>();
+
+  // For the tiles that a browser asks for, whatever the source
+  readonly #previewLine = new Line();
+
+  // By source, a moving average in milliseconds
+  readonly #downloadTimes = new Map<string, number>();
 
   #downloading = 0;
 
@@ -127,10 +144,67 @@ export default class TilesManager {
         shared = this.#acquire(descriptor);
       },
       getTileData: (tile) => this.#getTileData(shared!, line, tile),
+      estimate: (tiles) => this.#estimate(descriptor, tiles),
       close: () => {
         this.#giveBack(Name, shared!);
       },
     };
+  }
+
+  /*
+   * A tile for the map in the browser. It takes turns with the jobs, and is
+   * given up when `signal` is aborted, also before its turn comes.
+   */
+  async getPreviewTile(
+    descriptor: SourceDescriptor,
+    tile: Tile,
+    signal: AbortSignal,
+  ): Promise<Uint8Array | undefined> {
+    const shared = this.#acquire(descriptor);
+    try {
+      return await this.#getTileData(shared, this.#previewLine, tile, signal);
+    } finally {
+      this.#giveBack(descriptor.Name, shared);
+    }
+  }
+
+  /*
+   * Assumes that the source goes on answering as fast as it did lately, and
+   * that every job that is running now takes its turns until this one is done.
+   */
+  #estimate(descriptor: SourceDescriptor, tiles: Tile[]): number {
+    const shared = this.#acquire(descriptor);
+    try {
+      const step = Math.max(tiles.length / MAX_SAMPLES, 1);
+      let samples = 0;
+      let missing = 0;
+      for (let i = 0; i < tiles.length; i += step) {
+        samples += 1;
+        if (!shared.source.findFresh(tiles[Math.floor(i)])) {
+          missing += 1;
+        }
+      }
+
+      const own = samples && (tiles.length * missing) / samples;
+      let downloads = own;
+      for (const line of this.#lines) {
+        downloads += Math.min(line.length, own);
+      }
+
+      const time =
+        this.#downloadTimes.get(descriptor.Name) ?? DEFAULT_DOWNLOAD_MS;
+      return Math.round((downloads * time) / MAX_DOWNLOADS);
+    } finally {
+      this.#giveBack(descriptor.Name, shared);
+    }
+  }
+
+  #observeDownload(name: string, duration: number): void {
+    const average = this.#downloadTimes.get(name) ?? duration;
+    this.#downloadTimes.set(
+      name,
+      average + (duration - average) * DOWNLOAD_WEIGHT,
+    );
   }
 
   #acquire(descriptor: SourceDescriptor): OpenSource {
@@ -157,12 +231,14 @@ export default class TilesManager {
 
   /*
    * A tile that has to wait is looked up again when its turn comes, because
-   * another job may have downloaded it by then.
+   * another job may have downloaded it by then. A `signal` marks a preview: it
+   * is not retried, so no job may rely on its download.
    */
   #getTileData(
     shared: OpenSource,
     line: Line,
     tile: Tile,
+    signal?: AbortSignal,
   ): Promise<Uint8Array | undefined> {
     const {source, downloads} = shared;
     const key = tile.toString();
@@ -184,6 +260,7 @@ export default class TilesManager {
 
     line.add(() => {
       try {
+        signal?.throwIfAborted();
         if (findTile()) {
           return false;
         }
@@ -193,12 +270,20 @@ export default class TilesManager {
       }
 
       const download = source
-        .getTileData(tile, (...args) => this.#download(line, ...args))
+        .getTileData(tile, (...args) =>
+          this.#download(source.Name, line, signal, ...args),
+        )
         .finally(() => {
-          downloads.delete(key);
+          if (downloads.get(key) === download) {
+            downloads.delete(key);
+          }
+
           this.#release();
         });
-      downloads.set(key, download);
+      if (!signal) {
+        downloads.set(key, download);
+      }
+
       resolve(download);
       return true;
     });
@@ -211,16 +296,24 @@ export default class TilesManager {
    * is refusing us does not hold up the others.
    */
   async #download(
+    name: string,
     line: Line,
+    signal: AbortSignal | undefined,
     ...[address, label, etag]: Parameters<Download>
   ): ReturnType<Download> {
     for (let retry = 0; ; retry += 1) {
       try {
+        const start = performance.now();
         // eslint-disable-next-line no-await-in-loop
-        return await downloadTile(address, label, etag);
+        const result = await downloadTile(address, label, etag, signal);
+        this.#observeDownload(name, performance.now() - start);
+        return result;
       } catch (error) {
+        // Nobody is waiting for it any more, which is not worth logging.
+        signal?.throwIfAborted();
         const code = getErrorCode(error);
         const canRetry =
+          !signal &&
           !etag &&
           (code === 'ECONNRESET' ||
             code === 'ECONNREFUSED' ||

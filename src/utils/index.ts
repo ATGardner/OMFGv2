@@ -195,6 +195,7 @@ async function requestTile(
   address: string,
   label: string,
   etag?: string,
+  signal?: AbortSignal,
 ): Promise<DownloadResult> {
   /*
    * The tile servers are somebody else's bandwidth, and the
@@ -207,7 +208,7 @@ async function requestTile(
     headers['If-None-Match'] = etag;
   }
 
-  const response = await fetch(address, {headers});
+  const response = await fetch(address, {headers, signal});
   const newEtag = response.headers.get('etag');
   const lastCheck = response.headers.get('date');
   if (response.status === 304) {
@@ -260,8 +261,11 @@ export async function downloadTile(
   address: string,
   label: string,
   etag?: string,
+  signal?: AbortSignal,
 ): Promise<DownloadResult> {
-  return await observeTileDownload(() => requestTile(address, label, etag));
+  return await observeTileDownload(() =>
+    requestTile(address, label, etag, signal),
+  );
 }
 
 /*

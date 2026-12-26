@@ -47,6 +47,15 @@ export function listSources(descriptors = sources): SourceSummary[] {
 }
 
 /*
+ * The source that a map in the browser gets its tiles from.
+ */
+export function getPreviewSource(name: string, zoom: number): SourceDescriptor {
+  const descriptor = findSource(sources, name);
+  checkZoom(descriptor, zoom, zoom);
+  return descriptor;
+}
+
+/*
  * Without this, the levels that the source does not have would only show up as
  * tiles missing from the map.
  */

@@ -95,4 +95,20 @@ describe('Output location', () => {
     await assert.rejects(manager.awaitDownload(bad), /ENOENT/);
     assert.equal(await manager.awaitDownload(good), 'next/map - Orux.zip');
   });
+
+  it('counts the tiles of a job, and says if it would wait', async () => {
+    const manager = new DownloadManager({maxRunning: 1, maxTiles: 5});
+    assert.deepEqual(await manager.estimateDownload(options), {
+      tiles: 1,
+      milliseconds: null,
+    });
+    await assert.rejects(manager.estimateDownload({...options, maxZoom: 14}), {
+      status: 400,
+    });
+
+    const id = manager.startDownload({...options, outputFile: 'count/map'});
+    const {position} = await manager.estimateDownload(options);
+    await manager.awaitDownload(id);
+    assert.equal(position, 1);
+  });
 });

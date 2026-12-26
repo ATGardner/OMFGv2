@@ -1,25 +1,9 @@
 import type {StatementSync} from 'node:sqlite';
 import {basename, format} from 'path';
 import type {TileSource} from '../types.ts';
+import {getImageFormat} from '../utils/imageFormat.ts';
 import type Tile from '../utils/Tile.ts';
 import DatabasePackager from './DatabasePackager.ts';
-
-/*
- * Told by the first bytes of a tile rather than by its address, which can have
- * no extension, or the wrong one.
- */
-function getImageFormat(tile: Uint8Array): string | undefined {
-  const start = Buffer.from(tile.subarray(0, 12)).toString('latin1');
-  if (start.startsWith('\x89PNG')) {
-    return 'png';
-  }
-
-  if (start.startsWith('\xff\xd8\xff')) {
-    return 'jpg';
-  }
-
-  return /^RIFF.{4}WEBP$/s.test(start) ? 'webp' : undefined;
-}
 
 export default class MBTilesPackager extends DatabasePackager {
   #metadataStatement!: StatementSync;
