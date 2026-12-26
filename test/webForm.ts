@@ -5,6 +5,7 @@ import {DOMParser} from '@xmldom/xmldom';
 import {
   describeDuration,
   describePosition,
+  describeSize,
   describeTimeLeft,
   pollDelay,
 } from '../public/progress.js';
@@ -31,6 +32,13 @@ describe('Web form', () => {
   it('should describe the place in line', () => {
     assert.equal(describePosition(1), 'It is next in line.');
     assert.equal(describePosition(4), 'It is number 4 in line.');
+  });
+
+  it('should describe the size of a file', () => {
+    assert.equal(describeSize(1_234), '1.2 kB');
+    assert.equal(describeSize(4_250_000), '4.3 MB');
+    assert.equal(describeSize(312_400_000), '312 MB');
+    assert.equal(describeSize(1_500_000_000), '1.5 GB');
   });
 
   it('should describe the time left', () => {

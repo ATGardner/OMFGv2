@@ -2,6 +2,7 @@ import {createTrailMap} from './map.js';
 import {
   describeDuration,
   describePosition,
+  describeSize,
   describeTimeLeft,
   pollDelay,
 } from './progress.js';
@@ -251,7 +252,14 @@ async function submit(event) {
   button.disabled = false;
 }
 
-function showJob({title, text = '', hint = '', busy = false, downloads = []}) {
+function showJob({
+  title,
+  text = '',
+  hint = '',
+  busy = false,
+  downloads = [],
+  sizes = [],
+}) {
   document.title = `${title} - OMFG`;
   // The status is read out when it changes, so leave it alone when it doesn't.
   for (const [id, value] of [
@@ -267,10 +275,17 @@ function showJob({title, text = '', hint = '', busy = false, downloads = []}) {
   $('jobProgress').hidden = !busy;
   $('again').hidden = busy;
   $('downloads').replaceChildren(
-    ...downloads.map((path) => {
+    ...downloads.map((path, index) => {
       const link = document.createElement('a');
       link.href = path;
       link.textContent = decodeURIComponent(path.split('/').at(-1));
+      if (typeof sizes[index] === 'number') {
+        const size = document.createElement('span');
+        size.className = 'hint';
+        size.textContent = describeSize(sizes[index]);
+        link.append(' ', size);
+      }
+
       const item = document.createElement('li');
       item.append(link);
       return item;
@@ -285,13 +300,14 @@ function describeMissing({failed, total} = {}) {
 }
 
 // Returns how long to wait before the next poll, or null when there is none.
-function showStatus({status, result, tiles, position, downloads}) {
+function showStatus({status, result, tiles, position, downloads, sizes}) {
   if (status === 'Done') {
     showJob({
       title: 'Your map is ready',
       text: describeMissing(tiles),
       hint: 'The server deletes old maps, so download it soon.',
       downloads,
+      sizes,
     });
     return null;
   }

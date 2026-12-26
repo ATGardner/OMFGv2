@@ -136,6 +136,7 @@ Some things differ from the command line:
 | `position` | While the job is waiting, its place in line. 1 is the next to start |
 | `tiles` | Once done, `total` and `failed`. A map with some tiles missing still counts as done |
 | `downloads` | Once done, the paths to download the files from |
+| `sizes` | Once done, the size of each of those files in bytes, in the same order |
 
 ### Download the map
 

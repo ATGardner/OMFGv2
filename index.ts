@@ -14,7 +14,11 @@ import {
   startMetricsServer,
   stopMetricsServer,
 } from './src/metrics.ts';
-import {createOutputRouter, toDownloadUrls} from './src/output.ts';
+import {
+  createOutputRouter,
+  getDownloadSizes,
+  toDownloadUrls,
+} from './src/output.ts';
 import {createPreviewRouter} from './src/preview.ts';
 import {listSources} from './src/tileSources/index.ts';
 import {parseUpload} from './src/upload.ts';
@@ -141,6 +145,7 @@ app.get('/queue/:id', ({params: {id}}, res) => {
     tiles,
     position,
     downloads: toDownloadUrls(status, result),
+    sizes: getDownloadSizes(status, result),
   });
 });
 

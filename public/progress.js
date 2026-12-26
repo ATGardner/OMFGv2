@@ -23,6 +23,19 @@ export function describePosition(position) {
 }
 
 /**
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function describeSize(bytes) {
+  const [unit, divisor] = [
+    ['GB', 1e9],
+    ['MB', 1e6],
+  ].find(([, size]) => bytes >= size) ?? ['kB', 1e3];
+  const amount = bytes / divisor;
+  return `${amount < 10 ? amount.toFixed(1) : Math.round(amount)} ${unit}`;
+}
+
+/**
  * @param {number} duration in milliseconds
  * @returns {string}
  */

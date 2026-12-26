@@ -312,6 +312,11 @@ progress {
   accent-color: var(--accent);
 }
 
+#downloads .hint {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
 #downloads {
   margin: 16px 0;
   padding: 0;
@@ -319,7 +324,10 @@ progress {
 }
 
 #downloads a {
-  display: block;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
   margin-top: 8px;
   padding: 12px;
   border: 1px solid var(--accent);

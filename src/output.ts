@@ -1,3 +1,4 @@
+import {statSync} from 'fs';
 import {basename, dirname, resolve} from 'path';
 import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
@@ -40,7 +41,7 @@ function toDownloadUrl(file: string): string {
  * estimated milliseconds left, and a failed job puts the reason there. An array
  * is the `Both` output type, where MultiPackager returns one name per packager.
  */
-export function toDownloadUrls(
+function getFiles(
   status: string | undefined,
   result: unknown,
 ): string[] | undefined {
@@ -49,7 +50,26 @@ export function toDownloadUrls(
   }
 
   const files = Array.isArray(result) ? (result as unknown[]) : [result];
-  return files.filter((file) => typeof file === 'string').map(toDownloadUrl);
+  return files.filter((file) => typeof file === 'string');
+}
+
+export function toDownloadUrls(
+  status: string | undefined,
+  result: unknown,
+): string[] | undefined {
+  return getFiles(status, result)?.map(toDownloadUrl);
+}
+
+/*
+ * In bytes and in the order of the URLs, with null for a file that is gone.
+ */
+export function getDownloadSizes(
+  status: string | undefined,
+  result: unknown,
+): (number | null)[] | undefined {
+  return getFiles(status, result)?.map(
+    (file) => statSync(file, {throwIfNoEntry: false})?.size ?? null,
+  );
 }
 
 /*
