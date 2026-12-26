@@ -7,6 +7,7 @@ import {observeJob, observeJobRejected, observeJobsWaiting} from './metrics.ts';
 import {getPackager} from './packagers/index.ts';
 import {getRouteSource} from './routeSources/index.ts';
 import UploadSource, {type UploadedRoute} from './routeSources/uploadSource.ts';
+import {type CacheLimits, cleanCache} from './tileSources/cleanCache.ts';
 import {getPreviewSource, getTileSource} from './tileSources/index.ts';
 import TilesManager from './tileSources/tilesManager.ts';
 import type {RouteSource, TileCounts} from './types.ts';
@@ -17,7 +18,8 @@ import type Tile from './utils/Tile.ts';
 const logger = getLogger('downloadManager');
 
 const outputDir = 'output';
-const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_TTL_MS = DAY_MS;
 
 export interface DownloadRequest {
   route?: UploadedRoute;
@@ -120,6 +122,10 @@ export interface DownloadManagerOptions {
   maxRunning?: number;
   // How many more can wait for one of those to end
   maxWaiting?: number;
+  // How long a cached tile is used without asking its source again
+  tileFreshMs?: number;
+  // What to delete from the tile cache. Nothing, unless it is given
+  cacheLimits?: CacheLimits;
 }
 
 export default class DownloadManager {
@@ -133,7 +139,11 @@ export default class DownloadManager {
 
   readonly #maxWaiting: number;
 
-  readonly #tilesManager = new TilesManager();
+  readonly #tilesManager: TilesManager;
+
+  readonly #cacheLimits?: CacheLimits;
+
+  #cleaning = false;
 
   // By id, in the order they were added, which is the order they start in
   readonly #active = new Map<string, ActiveJob>();
@@ -146,12 +156,16 @@ export default class DownloadManager {
     maxTiles,
     maxRunning = DEFAULT_MAX_RUNNING,
     maxWaiting = DEFAULT_MAX_WAITING,
+    tileFreshMs,
+    cacheLimits,
   }: DownloadManagerOptions = {}) {
     this.#store = store;
     this.#ttlMs = ttlMs;
     this.#maxTiles = maxTiles;
     this.#maxRunning = maxRunning;
     this.#maxWaiting = maxWaiting;
+    this.#tilesManager = new TilesManager(tileFreshMs);
+    this.#cacheLimits = cacheLimits;
   }
 
   /*
@@ -210,6 +224,9 @@ export default class DownloadManager {
    */
   resume(): void {
     this.#prune();
+    this.#cleanCache();
+    // Does not keep the process running by itself
+    setInterval(() => this.#cleanCache(), DAY_MS).unref();
     for (const {id, attempts} of this.#store.unfinished()) {
       if (attempts >= MAX_ATTEMPTS) {
         logger.error(`Job ${id} was interrupted ${attempts} times, giving up`);
@@ -316,6 +333,23 @@ export default class DownloadManager {
     }
   }
 
+  /*
+   * At startup, once a day, and after every job, which is when the cache may
+   * have grown past its limit. Does not hold up the caller.
+   */
+  #cleanCache(): void {
+    if (this.#cacheLimits && !this.#stopping && !this.#cleaning) {
+      this.#cleaning = true;
+      cleanCache(this.#cacheLimits)
+        .catch((error: unknown) => {
+          logger.error('Could not clean the tile cache', error);
+        })
+        .finally(() => {
+          this.#cleaning = false;
+        });
+    }
+  }
+
   #getWaiting(): string[] {
     return [...this.#active].filter(([, {job}]) => !job).map(([id]) => id);
   }
@@ -359,6 +393,7 @@ export default class DownloadManager {
     } finally {
       this.#active.delete(id);
       this.#startWaiting();
+      this.#cleanCache();
     }
   }
 

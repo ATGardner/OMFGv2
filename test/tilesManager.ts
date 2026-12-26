@@ -4,6 +4,8 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, afterEach, before, beforeEach, describe, it} from 'node:test';
+import Cache from '../src/tileSources/cache.ts';
+import {cleanCache} from '../src/tileSources/cleanCache.ts';
 import TilesManager, {type JobSource} from '../src/tileSources/tilesManager.ts';
 import type {SourceDescriptor} from '../src/types.ts';
 import Tile from '../src/utils/Tile.ts';
@@ -202,6 +204,38 @@ describe('TilesManager', () => {
     assert.ok(results.every(({status}) => status === 'rejected'));
     assert.ok(requests.length <= 10, `${requests.length} requests`);
     assert.deepEqual([manager.size, manager.pending], [0, 0]);
+  });
+
+  it('asks the source again only once a tile is not fresh any more', async () => {
+    const tiles = getTiles(3);
+    for (const [freshMs, expected] of [
+      [undefined, 3],
+      [60_000, 3],
+      [0, 6],
+    ]) {
+      const source = openSource(new TilesManager(freshMs));
+      // eslint-disable-next-line no-await-in-loop
+      await getAll(source, tiles);
+      source.close();
+      assert.equal(requests.length, expected);
+    }
+  });
+
+  it('can clean the cache in the middle of a job', async () => {
+    const source = openSource(new TilesManager());
+    const tiles = getTiles(300);
+    const [results] = await Promise.all([
+      getAll(source, tiles),
+      cleanCache({unusedMs: Infinity, maxBytes: 0}),
+    ]);
+    assert.equal(results[299], '/10/299/0');
+    await cleanCache({unusedMs: Infinity, maxBytes: 0});
+    assert.deepEqual(await getAll(source, tiles.slice(0, 1)), ['/10/0/0']);
+    source.close();
+    const cache = Cache.open('Test');
+    assert.ok(cache.getTile(tiles[0]));
+    assert.equal(cache.getTile(tiles[1]), undefined);
+    cache.close();
   });
 
   it('estimates the time from the tiles that are missing', async () => {

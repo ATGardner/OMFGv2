@@ -2,19 +2,18 @@ import type {SourceDescriptor} from '../types.ts';
 import type Tile from '../utils/Tile.ts';
 import Cache from './cache.ts';
 import pngToJpeg from './pngToJpeg.ts';
-import WMTSSource, {type Download, getFresh} from './wmtsSource.ts';
+import WMTSSource, {type Download} from './wmtsSource.ts';
 
 export default class JPEGSource extends WMTSSource {
   readonly #jpegCache: Cache;
 
-  constructor(sourceDescriptor: SourceDescriptor) {
-    super(sourceDescriptor);
-    this.#jpegCache = new Cache(`${this.Name}-jpeg`);
-    this.#jpegCache.init();
+  constructor(sourceDescriptor: SourceDescriptor, freshMs?: number) {
+    super(sourceDescriptor, freshMs);
+    this.#jpegCache = Cache.open(`${this.Name}-jpeg`);
   }
 
-  override findFresh(tile: Tile): Uint8Array | undefined {
-    return getFresh(this.#jpegCache.getTile(tile));
+  protected override get finalCache(): Cache {
+    return this.#jpegCache;
   }
 
   updateJpegCache(

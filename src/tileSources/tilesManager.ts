@@ -111,7 +111,11 @@ export default class TilesManager {
 
   #paused = false;
 
-  constructor() {
+  readonly #freshMs?: number;
+
+  // `freshMs` is how long a cached tile is used without asking its source
+  constructor(freshMs?: number) {
+    this.#freshMs = freshMs;
     trackTileQueue(this);
   }
 
@@ -180,7 +184,7 @@ export default class TilesManager {
       let missing = 0;
       for (let i = 0; i < tiles.length; i += step) {
         samples += 1;
-        if (!shared.source.findFresh(tiles[Math.floor(i)])) {
+        if (!shared.source.hasFresh(tiles[Math.floor(i)])) {
           missing += 1;
         }
       }
@@ -211,8 +215,8 @@ export default class TilesManager {
     let shared = this.#open.get(descriptor.Name);
     if (!shared) {
       const source = descriptor.compress
-        ? new JPEGSource(descriptor)
-        : new WMTSSource(descriptor);
+        ? new JPEGSource(descriptor, this.#freshMs)
+        : new WMTSSource(descriptor, this.#freshMs);
       shared = {source, users: 0, downloads: new Map()};
       this.#open.set(descriptor.Name, shared);
     }

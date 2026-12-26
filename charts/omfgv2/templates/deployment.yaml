@@ -83,6 +83,12 @@ spec:
               value: {{ .Values.maxRunningJobs | int64 | quote }}
             - name: MAX_WAITING_JOBS
               value: {{ .Values.maxWaitingJobs | int64 | quote }}
+            - name: CACHE_FRESH_DAYS
+              value: {{ .Values.tileCache.freshDays | quote }}
+            - name: CACHE_UNUSED_DAYS
+              value: {{ .Values.tileCache.unusedDays | quote }}
+            - name: CACHE_MAX_GB
+              value: {{ .Values.tileCache.maxGb | quote }}
             {{- with .Values.logLevel }}
             # Only when set, unlike the metrics pair above: the app's default
             # is the one this chart wants, so there is nothing to override

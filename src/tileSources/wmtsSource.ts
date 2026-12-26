@@ -1,17 +1,9 @@
-import moment from 'moment';
 import type {SourceDescriptor} from '../types.ts';
 import {buildTileUrl, type downloadTile} from '../utils/index.ts';
 import type Tile from '../utils/Tile.ts';
 import Cache, {type CachedTile} from './cache.ts';
 
-/*
- * A tile checked within the last day is served from the cache untouched.
- */
-export function getFresh(cached?: CachedTile): Uint8Array | undefined {
-  return cached && moment().subtract(1, 'day').isBefore(cached.lastCheck)
-    ? cached.data
-    : undefined;
-}
+export const DEFAULT_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Download = (
   ...args: [address: string, label: string, etag?: string]
@@ -35,19 +27,37 @@ export default class WMTSSource {
 
   protected readonly cache: Cache;
 
-  constructor(sourceDescriptor: SourceDescriptor) {
+  readonly #freshMs: number;
+
+  constructor(sourceDescriptor: SourceDescriptor, freshMs = DEFAULT_FRESH_MS) {
     this.Name = sourceDescriptor.Name;
     this.Address = sourceDescriptor.Address;
     this.quality = sourceDescriptor.quality;
-    this.cache = new Cache(this.Name);
-    this.cache.init();
+    this.#freshMs = freshMs;
+    this.cache = Cache.open(this.Name);
+  }
+
+  // The cache of the tiles as the jobs get them
+  protected get finalCache(): Cache {
+    return this.cache;
   }
 
   /*
-   * The tile from the cache, if it was checked within the last day.
+   * The tile from the cache, unless it is time to ask the source again.
    */
   findFresh(tile: Tile): Uint8Array | undefined {
-    return getFresh(this.cache.getTile(tile));
+    return this.#getFresh(this.finalCache.useTile(tile));
+  }
+
+  // Only looks, which does not count as a use of the tile
+  hasFresh(tile: Tile): boolean {
+    return Boolean(this.#getFresh(this.finalCache.getTile(tile)));
+  }
+
+  #getFresh(cached?: CachedTile): Uint8Array | undefined {
+    return cached && Date.now() - cached.lastCheck.getTime() < this.#freshMs
+      ? cached.data
+      : undefined;
   }
 
   updateCache(
@@ -67,8 +77,8 @@ export default class WMTSSource {
     tile: Tile,
     download: Download,
   ): Promise<Uint8Array | undefined> {
-    const cached = this.cache.getTile(tile);
-    const fresh = getFresh(cached);
+    const cached = this.cache.useTile(tile);
+    const fresh = this.#getFresh(cached);
     if (fresh) {
       return fresh;
     }

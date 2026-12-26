@@ -34,6 +34,10 @@ outputTtlHours: 6
 maxTiles: 5000000
 maxRunningJobs: 5
 maxWaitingJobs: 0
+tileCache:
+  freshDays: 0.5
+  unusedDays: 0
+  maxGb: 9
 
 sources:
   - Name: Example

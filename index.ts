@@ -54,12 +54,26 @@ function readLimit(name: string, min: number): number | undefined {
   return Number.isInteger(value) && value >= min ? value : undefined;
 }
 
+// The default, unless it is a number from 0. Fractions are fine.
+function readAmount(name: string, defaultValue: number): number {
+  const value = Number(process.env[name] || NaN);
+  return Number.isFinite(value) && value >= 0 ? value : defaultValue;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const downloadManager = new DownloadManager({
   store: openJobStore(),
   ttlMs: (Number(process.env.OUTPUT_TTL_HOURS) || 24) * 60 * 60 * 1000,
   maxTiles: Number(process.env.MAX_TILES) || 100_000,
   maxRunning: readLimit('MAX_RUNNING_JOBS', 1),
   maxWaiting: readLimit('MAX_WAITING_JOBS', 0),
+  tileFreshMs: readAmount('CACHE_FRESH_DAYS', 7) * DAY_MS,
+  cacheLimits: {
+    // 0 turns either of them off.
+    unusedMs: (readAmount('CACHE_UNUSED_DAYS', 30) || Infinity) * DAY_MS,
+    maxBytes: (readAmount('CACHE_MAX_GB', 4) || Infinity) * 1e9,
+  },
 });
 
 /*

@@ -53,14 +53,14 @@ tests:
     asserts:
       - lengthEqual:
           path: spec.template.spec.containers[0].env
-          count: 7
+          count: 10
 
   - it: passes logLevel through when set
     set:
       logLevel: info
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].env[7]
+          path: spec.template.spec.containers[0].env[10]
           value:
             name: LOG_LEVEL
             value: info
@@ -101,6 +101,28 @@ tests:
           value:
             name: MAX_WAITING_JOBS
             value: "0"
+
+  - it: passes the tile cache settings through
+    set:
+      tileCache:
+        freshDays: 0.5
+        unusedDays: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[7]
+          value:
+            name: CACHE_FRESH_DAYS
+            value: "0.5"
+      - equal:
+          path: spec.template.spec.containers[0].env[8]
+          value:
+            name: CACHE_UNUSED_DAYS
+            value: "0"
+      - equal:
+          path: spec.template.spec.containers[0].env[9]
+          value:
+            name: CACHE_MAX_GB
+            value: "4"
 
   # The app serves metrics unless METRICS_ENABLED says otherwise, so an unset
   # variable here would leave a listener running on a port the chart never
