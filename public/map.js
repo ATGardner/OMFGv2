@@ -39,11 +39,12 @@ const SourceLayer = GridLayer.extend({
  *
  * @param {HTMLElement} element
  * @param {HTMLElement} panel covers a part of the map on a wide screen
+ * @param {{zoom?: number, lat?: number, lng?: number}} view where to start
  */
-export function createTrailMap(element, panel) {
+export function createTrailMap(element, panel, {zoom, lat, lng} = {}) {
   // A canvas, because a recorded track can have tens of thousands of points
   const map = createMap(element, {
-    ...START,
+    ...(zoom === undefined ? START : {center: [lat, lng], zoom}),
     renderer: canvas({padding: 0.5}),
     zoomControl: false,
   });
@@ -87,8 +88,11 @@ export function createTrailMap(element, panel) {
 
     /**
      * Replaces the trail with the shapes of these GeoJSON objects.
+     *
+     * @param {object[]} shapes
+     * @param {boolean} goThere
      */
-    showTrail(shapes) {
+    showTrail(shapes, goThere) {
       trail?.remove();
       trail = null;
       if (shapes.length === 0) {
@@ -121,13 +125,21 @@ export function createTrailMap(element, panel) {
         remove: () => layers.forEach((layer) => layer.remove()),
       };
       layers.forEach((layer) => layer.addTo(map));
-      // A single point would otherwise be shown as close as possible.
-      map.fitBounds(bounds, {...getPadding(), maxZoom: 15});
+      if (goThere) {
+        // A single point would otherwise be shown as close as possible.
+        map.fitBounds(bounds, {...getPadding(), maxZoom: 15});
+      }
     },
 
-    onZoom(listener) {
-      map.on('zoomend', () => listener(map.getZoom()));
-      listener(map.getZoom());
+    getView() {
+      // Back to within 180 degrees, for a map that was dragged around the world
+      const {lat, lng} = map.getCenter().wrap();
+      return {zoom: map.getZoom(), lat, lng};
+    },
+
+    // Also called after zooming
+    onMove(listener) {
+      map.on('moveend', listener);
     },
   };
 }

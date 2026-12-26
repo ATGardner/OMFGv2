@@ -11,6 +11,7 @@ import {
 } from '../public/progress.js';
 import {createTileQueue} from '../public/tileQueue.js';
 import {readTrail} from '../public/trail.js';
+import {formatView, parseView} from '../public/view.js';
 import {coverRanges, limitRange} from '../public/zooms.js';
 import {parseRoute} from '../src/routeSources/parseRoute.ts';
 
@@ -129,5 +130,32 @@ describe('Web form tile queue', () => {
 
     queue.cancel(images[1]);
     assert.deepEqual(getSources(), ['0', undefined, undefined, '3', '4']);
+  });
+});
+
+describe('Web form address', () => {
+  const view = {
+    zoom: 12,
+    lat: 31.76904,
+    lng: -35.21633,
+    zooms: {minZoom: 9, maxZoom: 14},
+    source: 'Israel Hiking Map, en & more',
+  };
+
+  it('should bring back the same view', () => {
+    const search = formatView(view);
+    assert.match(search, /^\?map=12\/31\.76904\/-35\.21633&zooms=9-14&source=/);
+    assert.deepEqual(parseView(search), view);
+  });
+
+  it('should leave out what makes no sense, and keep the rest', () => {
+    assert.deepEqual(parseView(''), {});
+    assert.deepEqual(parseView('?map=12/95/35&zooms=14-9&source='), {});
+    assert.deepEqual(parseView('?map=12/31.7&zooms=x&source=A'), {source: 'A'});
+    assert.deepEqual(parseView('?map=3/0/0&zooms=10-'), {
+      zoom: 3,
+      lat: 0,
+      lng: 0,
+    });
   });
 });
