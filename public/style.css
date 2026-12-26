@@ -21,6 +21,9 @@
 }
 
 body {
+  display: grid;
+  grid-template-rows: 45dvh auto;
+  min-height: 100dvh;
   margin: 0;
   background: var(--page);
   color: var(--ink);
@@ -29,23 +32,57 @@ body {
     sans-serif;
 }
 
-body::before {
+/* The controls of the map have a z-index, which stays in here. */
+#map {
+  isolation: isolate;
+  background: var(--track);
+  font: inherit;
+}
+
+#map .leaflet-control-attribution {
+  max-width: 480px;
+  font-size: 11px;
+}
+
+#panel {
+  padding: 0 20px 24px;
+  background: var(--page);
+}
+
+#panel::before {
   content: '';
   display: block;
-  height: 30px;
+  height: 18px;
+  margin: 0 -20px 20px;
   background: linear-gradient(#fff 33%, #d5341f 33% 67%, #fff 67%);
 }
 
-main {
-  max-width: 540px;
-  margin: auto;
-  padding: 32px 20px 64px;
+@media (width >= 800px) {
+  body {
+    display: block;
+  }
+
+  #map {
+    position: fixed;
+    inset: 0;
+  }
+
+  #panel {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    width: 380px;
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    border-radius: 8px;
+    box-shadow: 0 2px 16px rgb(0 0 0 / 35%);
+  }
 }
 
 h1 {
-  margin: 0 0 12px;
-  font-size: clamp(28px, 7vw, 38px);
-  line-height: 1.1;
+  margin: 0 0 8px;
+  font-size: 26px;
+  line-height: 1.15;
 }
 
 h2 {
@@ -61,7 +98,7 @@ p {
 
 .field {
   display: block;
-  margin: 28px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   border: 0;
 }
@@ -97,7 +134,7 @@ input[type='file'] {
 }
 
 input[type='file'] {
-  padding: 22px 12px;
+  padding: 14px 12px;
   border-style: dashed;
   cursor: pointer;
 }
@@ -105,7 +142,7 @@ input[type='file'] {
 button {
   width: 100%;
   min-height: 48px;
-  margin-top: 28px;
+  margin-top: 24px;
   border: 1px solid var(--accent);
   border-radius: 6px;
   background: var(--accent);
@@ -139,7 +176,8 @@ button.secondary {
 
 /*
  * Two range inputs on top of each other. Only their thumbs take the pointer,
- * so both can be reached. app.js sets --from and --to.
+ * so both can be reached. app.js sets four places on the scale, from 0 to 1:
+ * --low and --high for what the source has, --from and --to for the thumbs.
  */
 .range {
   position: relative;
@@ -147,16 +185,29 @@ button.secondary {
 }
 
 .range::before {
+  --thumb: 28px;
+  --scale: calc(100% - var(--thumb));
+  --start: calc(var(--thumb) / 2);
+  --a: calc(var(--start) + var(--scale) * var(--low, 0));
+  --b: calc(var(--start) + var(--scale) * var(--from, 0));
+  --c: calc(var(--start) + var(--scale) * var(--to, 1));
+  --d: calc(var(--start) + var(--scale) * var(--high, 1));
+
   content: '';
   position: absolute;
   inset: 19px 0;
   border-radius: 3px;
-  background: linear-gradient(
-    to right,
-    var(--track) var(--from),
-    var(--accent) var(--from) var(--to),
-    var(--track) var(--to)
-  );
+  /* Transparent where the source has no levels, so the dots below show */
+  background:
+    linear-gradient(
+      to right,
+      transparent var(--a),
+      var(--line) var(--a) var(--b),
+      var(--accent) var(--b) var(--c),
+      var(--line) var(--c) var(--d),
+      transparent var(--d)
+    ),
+    radial-gradient(circle, var(--line) 1.5px, transparent 2px) 0 50% / 8px 6px;
 }
 
 .range input {
@@ -210,6 +261,50 @@ button.secondary {
   display: flex;
   justify-content: space-between;
   margin-bottom: 6px;
+}
+
+dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: 0 8px 40px rgb(0 0 0 / 45%);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 20px;
+  margin: 16px 0;
+}
+
+dt {
+  color: var(--quiet);
+}
+
+dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+}
+
+.actions button {
+  margin-top: 8px;
 }
 
 progress {

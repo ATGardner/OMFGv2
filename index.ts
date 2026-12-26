@@ -1,7 +1,7 @@
 import {join} from 'path';
-import express from 'express';
+import express, {type Request} from 'express';
 import {parseHttpRequest} from './arguments.ts';
-import DownloadManager from './src/DownloadManager.ts';
+import DownloadManager, {type DownloadRequest} from './src/DownloadManager.ts';
 import {errorHandler} from './src/errorHandler.ts';
 import {
   beginDraining,
@@ -15,6 +15,7 @@ import {
   stopMetricsServer,
 } from './src/metrics.ts';
 import {createOutputRouter, toDownloadUrls} from './src/output.ts';
+import {createPreviewRouter} from './src/preview.ts';
 import {listSources} from './src/tileSources/index.ts';
 import {parseUpload} from './src/upload.ts';
 import {errorLogger, getLogger, requestLogger} from './src/utils/logging.ts';
@@ -78,29 +79,49 @@ app.use(createHealthRouter());
  */
 app.use(express.static(join(import.meta.dirname, 'public')));
 
+// The libraries that the page's import map names, straight from their packages
+for (const name of ['leaflet', '@tmcw/togeojson']) {
+  app.use(
+    `/vendor/${name}`,
+    express.static(join(import.meta.dirname, 'node_modules', name, 'dist')),
+  );
+}
+
+/*
+ * Ahead of the log and the metrics too: one look at the map is dozens of tiles.
+ * Those that have to be downloaded are in the metrics of the tile servers.
+ */
+app.use(createPreviewRouter(downloadManager));
+
 app.use(requestLogger);
 // Ahead of the routes, so unmatched paths and error responses are counted too.
 app.use(metricsMiddleware);
+
+const readUpload = express.raw({type: 'multipart/form-data', limit: '25mb'});
+
+async function readDownloadRequest(req: Request): Promise<DownloadRequest> {
+  const body = req.body as unknown;
+  const {fields, route} = Buffer.isBuffer(body)
+    ? await parseUpload(new Uint8Array(body), req.get('Content-Type')!)
+    : {fields: body, route: undefined};
+  return await parseHttpRequest(fields, route);
+}
 
 /*
  * Express 5 forwards a rejected handler promise to the error middleware on its
  * own, which is what the hand-rolled `next(error, req, res)` was trying to do —
  * with arguments `next` does not take.
  */
-app.post(
-  '/downloadTiles',
-  express.raw({type: 'multipart/form-data', limit: '25mb'}),
-  async (req, res) => {
-    const body = req.body as unknown;
-    const {fields, route} = Buffer.isBuffer(body)
-      ? await parseUpload(new Uint8Array(body), req.get('Content-Type')!)
-      : {fields: body, route: undefined};
-    const id = downloadManager.startDownload(
-      await parseHttpRequest(fields, route),
-    );
-    res.status(202).send({id});
-  },
-);
+app.post('/downloadTiles', readUpload, async (req, res) => {
+  const id = downloadManager.startDownload(await readDownloadRequest(req));
+  res.status(202).send({id});
+});
+
+app.post('/estimate', readUpload, async (req, res) => {
+  res.send(
+    await downloadManager.estimateDownload(await readDownloadRequest(req)),
+  );
+});
 
 app.get('/sources', (req, res) => {
   res.send(listSources());

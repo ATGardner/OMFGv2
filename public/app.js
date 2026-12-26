@@ -1,7 +1,13 @@
-import {describePosition, describeTimeLeft, pollDelay} from './progress.js';
+import {createTrailMap} from './map.js';
+import {
+  describeDuration,
+  describePosition,
+  describeTimeLeft,
+  pollDelay,
+} from './progress.js';
+import {readTrail} from './trail.js';
+import {coverRanges, limitRange} from './zooms.js';
 
-const DEFAULT_MIN_ZOOM = 10;
-const DEFAULT_MAX_ZOOM = 15;
 const RETRY_DELAY = 10_000;
 const WAITING_DELAY = 5000;
 
@@ -10,7 +16,13 @@ const form = $('form');
 const minZoom = $('minZoom');
 const maxZoom = $('maxZoom');
 
+const trailMap = createTrailMap($('map'), $('panel'));
+
 let sources = [];
+// What was asked for, also while the selected source does not have all of it
+let wantedZooms = {minZoom: 10, maxZoom: 15};
+// Tells the files that are selected now from those before them
+let latestTrail = 0;
 let timer = null;
 // Tells an answer to an earlier poll from one that is still wanted
 let latestPoll = 0;
@@ -20,52 +32,91 @@ function showFormError(message) {
   $('formError').hidden = !message;
 }
 
-function showZooms() {
-  const lowest = Number(minZoom.min);
-  const span = Number(minZoom.max) - lowest || 1;
-  const from = Number(minZoom.value);
-  const to = Number(maxZoom.value);
-  const position = (zoom) => `${((zoom - lowest) / span) * 100}%`;
-  $('zooms').textContent = from === to ? `${from}` : `${from} to ${to}`;
-  $('range').style.setProperty('--from', position(from));
-  $('range').style.setProperty('--to', position(to));
-  // When both thumbs are at the far end, only the lower one can still move.
-  minZoom.style.zIndex = from - lowest > span / 2 ? 1 : 0;
+function getSource() {
+  return sources.find(({name}) => name === $('source').value);
 }
 
-// Every address in brackets becomes a link that shows only its host.
-function showAttribution(text) {
-  const parts = text.split(/\((https?:\/\/[^)\s]+)\)/);
-  $('attribution').replaceChildren(
-    ...parts.map((part, index) => {
-      if (index % 2 === 0) {
-        return part;
-      }
+function describeZooms({minZoom: from, maxZoom: to}) {
+  return from === to ? `${from}` : `${from} to ${to}`;
+}
 
-      const link = document.createElement('a');
-      link.href = part;
-      link.textContent = `(${new URL(part).host})`;
-      return link;
-    }),
+function showZooms(zooms) {
+  minZoom.value = zooms.minZoom;
+  maxZoom.value = zooms.maxZoom;
+  $('zooms').textContent = describeZooms(zooms);
+  const source = getSource();
+  const lowest = Number(minZoom.min);
+  const span = Number(minZoom.max) - lowest || 1;
+  for (const [name, zoom] of [
+    ['--low', source.minZoom],
+    ['--from', zooms.minZoom],
+    ['--to', zooms.maxZoom],
+    ['--high', source.maxZoom],
+  ]) {
+    $('range').style.setProperty(name, (zoom - lowest) / span);
+  }
+
+  // When both thumbs are at the far end, only the lower one can still move.
+  minZoom.style.zIndex = zooms.minZoom - lowest > span / 2 ? 1 : 0;
+}
+
+/*
+ * The scale is the same for every source, so the thumbs can be dragged to
+ * levels that this one does not have. They are put back at its nearest one.
+ */
+function moveZoom(input) {
+  const isMin = input === minZoom;
+  const zoom = Number(input.value);
+  wantedZooms = limitRange(
+    {
+      minZoom: isMin
+        ? Math.min(zoom, Number(maxZoom.value))
+        : Number(minZoom.value),
+      maxZoom: isMin
+        ? Number(maxZoom.value)
+        : Math.max(zoom, Number(minZoom.value)),
+    },
+    getSource(),
   );
+  showZooms(wantedZooms);
 }
 
 function showSource() {
-  const source = sources.find(({name}) => name === $('source').value);
+  const source = getSource();
   if (!source) {
     return;
   }
 
-  for (const input of [minZoom, maxZoom]) {
-    // The browser moves a value that is out of range to the nearest end.
-    input.min = source.minZoom;
-    input.max = source.maxZoom;
+  $('limits').textContent = describeZooms(source);
+  showZooms(limitRange(wantedZooms, source));
+  trailMap.showSource(source);
+}
+
+async function showTrail() {
+  const files = [...$('files').files];
+  latestTrail += 1;
+  const thisTrail = latestTrail;
+  const problems = [];
+  const shapes = await Promise.all(
+    files.map((file) =>
+      readTrail(file).catch((error) => {
+        problems.push(`Could not read "${file.name}": ${error.message}.`);
+        return null;
+      }),
+    ),
+  );
+  if (thisTrail !== latestTrail) {
+    return;
   }
 
-  $('lowest').textContent = source.minZoom;
-  $('highest').textContent = source.maxZoom;
-  showAttribution(source.attribution ?? '');
-  showZooms();
+  try {
+    trailMap.showTrail(shapes.filter(Boolean));
+  } catch {
+    problems.push('The trail has a location that cannot be shown.');
+  }
+
+  $('trailError').textContent = problems.join(' ');
+  $('trailError').hidden = problems.length === 0;
 }
 
 async function loadSources() {
@@ -82,11 +133,22 @@ async function loadSources() {
     return;
   }
 
+  if (sources.length === 0) {
+    showFormError('The server has no maps to choose from.');
+    $('submit').disabled = true;
+    return;
+  }
+
+  const scale = coverRanges(sources);
+  for (const input of [minZoom, maxZoom]) {
+    input.min = scale.minZoom;
+    input.max = scale.maxZoom;
+  }
+
+  $('lowest').textContent = scale.minZoom;
+  $('highest').textContent = scale.maxZoom;
   $('source').replaceChildren(...sources.map(({name}) => new Option(name)));
   showSource();
-  minZoom.value = DEFAULT_MIN_ZOOM;
-  maxZoom.value = DEFAULT_MAX_ZOOM;
-  showZooms();
 }
 
 function describeRefusal(status, message) {
@@ -101,27 +163,92 @@ function describeRefusal(status, message) {
   return message;
 }
 
+// Answers with the server's JSON, or shows why there is none.
+async function send(path, data) {
+  try {
+    const response = await fetch(path, {method: 'POST', body: data});
+    if (response.ok) {
+      return await response.json();
+    }
+
+    showFormError(describeRefusal(response.status, await response.text()));
+  } catch {
+    showFormError('Could not reach the server. Try again.');
+  }
+
+  return null;
+}
+
+/*
+ * Shows what is about to be sent, rather than the form, which can have changed
+ * in the meantime.
+ */
+async function askToConfirm(data, {tiles, milliseconds, position}) {
+  const app = [...$('outputType').options].find(
+    ({value}) => value === data.get('outputType'),
+  );
+  for (const [id, value] of [
+    [
+      'confirmTrail',
+      data
+        .getAll('files')
+        .map(({name}) => name)
+        .join(', '),
+    ],
+    ['confirmSource', data.get('sourceName')],
+    [
+      'confirmZooms',
+      describeZooms({
+        minZoom: data.get('minZoom'),
+        maxZoom: data.get('maxZoom'),
+      }),
+    ],
+    ['confirmApp', app.text],
+    ['confirmTiles', tiles.toLocaleString('en')],
+    [
+      'confirmTime',
+      milliseconds === null ? 'Not known' : describeDuration(milliseconds),
+    ],
+    [
+      'confirmHint',
+      `The time is a rough guess, for downloading the tiles that the server does not have yet.${
+        position
+          ? ` Other maps are being created, so this one would be number ${position} in line.`
+          : ''
+      }`,
+    ],
+  ]) {
+    $(id).textContent = value;
+  }
+
+  const dialog = $('confirm');
+  dialog.returnValue = '';
+  dialog.showModal();
+  await new Promise((resolve) => {
+    dialog.addEventListener('close', resolve, {once: true});
+  });
+  return dialog.returnValue === 'create';
+}
+
 async function submit(event) {
   event.preventDefault();
   showFormError('');
-  $('submit').disabled = true;
-  try {
-    const response = await fetch('downloadTiles', {
-      method: 'POST',
-      body: new FormData(form),
-    });
-    if (response.ok) {
-      const {id} = await response.json();
+  const data = new FormData(form);
+  const button = $('submit');
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Counting the tiles…';
+  const estimate = await send('estimate', data);
+  button.textContent = label;
+  if (estimate && (await askToConfirm(data, estimate))) {
+    const job = await send('downloadTiles', data);
+    if (job) {
       // In the address, so that a reload or a bookmark comes back to the job
-      location.hash = id;
-    } else {
-      showFormError(describeRefusal(response.status, await response.text()));
+      location.hash = job.id;
     }
-  } catch {
-    showFormError('Could not reach the server. Try again.');
-  } finally {
-    $('submit').disabled = false;
   }
+
+  button.disabled = false;
 }
 
 function showJob({title, text = '', hint = '', busy = false, downloads = []}) {
@@ -258,14 +385,11 @@ function showPage() {
 
 form.addEventListener('submit', submit);
 $('source').addEventListener('change', showSource);
-minZoom.addEventListener('input', () => {
-  minZoom.value = Math.min(minZoom.value, maxZoom.value);
-  showZooms();
-});
-maxZoom.addEventListener('input', () => {
-  maxZoom.value = Math.max(minZoom.value, maxZoom.value);
-  showZooms();
-});
+$('files').addEventListener('change', showTrail);
+for (const input of [minZoom, maxZoom]) {
+  input.addEventListener('input', () => moveZoom(input));
+}
+
 $('again').addEventListener('click', () => {
   location.hash = '';
 });
@@ -277,5 +401,10 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+trailMap.onZoom((zoom) => {
+  $('shownZoom').textContent = zoom;
+});
 showPage();
 loadSources();
+// A browser can keep the files of the form when the page is reloaded.
+showTrail();

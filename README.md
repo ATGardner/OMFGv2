@@ -57,7 +57,9 @@ Downloaded tiles are cached in `cache/`, so running the same route again is quic
 
 ## Web form
 
-`npm start` also serves a form at <http://localhost:3000/>. Upload the trail, choose a map, the zoom levels and the format, and the page shows the time left and then the download links. The job's id is in the address, so you can close the page and come back to it later.
+`npm start` also serves a form at <http://localhost:3000/>. Choose the trail files, and the browser shows them on the map right away, before anything is uploaded. Then choose a map, the zoom levels and the format. Before the job starts, the page shows how many tiles it needs and roughly how long that takes. After that it shows the time left, and then the download links. The job's id is in the address, so you can close the page and come back to it later.
+
+The page gets the tiles of its map from this server, so API keys stay hidden, and the tiles you look at end up in the cache too.
 
 The form has no login, so keep the server on a network you trust.
 
@@ -105,9 +107,23 @@ Some things differ from the command line:
 - An upload can have up to 10 files.
 - A job that needs more than `MAX_TILES` tiles fails before it downloads any.
 
+### Estimate a job
+
+`POST /estimate` takes the same request as `/downloadTiles`, but starts nothing. It answers with:
+
+| Field | |
+| --- | --- |
+| `tiles` | How many tiles the map has |
+| `milliseconds` | Roughly how long it takes to download those that are not in the cache, going by how fast the source answered lately |
+| `position` | The place in line that the job would get, if it cannot start at once |
+
 ### List the tile sources
 
 `GET /sources` answers with the `name`, `minZoom`, `maxZoom` and `attribution` of every source that can be used.
+
+### Get one tile
+
+`GET /tiles/:source/:z/:x/:y` answers with the image, from the cache if it is there. It is what the map in the web form uses, and answers `502` if the source does not send a tile within 10 seconds.
 
 ### Follow a job
 

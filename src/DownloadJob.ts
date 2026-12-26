@@ -1,5 +1,6 @@
 import {setImmediate} from 'timers/promises';
 import type {FeatureCollection, Geometry, Position} from 'geojson';
+import {BadRequestError} from './errors.ts';
 import {observeJobTiles, observeTileProcessed} from './metrics.ts';
 import type {Packager, RouteSource, TileCounts, TileSource} from './types.ts';
 import {coordinates2Tiles, extractCoordinates} from './utils/index.ts';
@@ -54,11 +55,11 @@ function createPacer(): () => Promise<void> | undefined {
  * Stops at the first tile over the limit, so that a route around the world is
  * refused without its millions of tiles ever being in memory.
  */
-async function collectTiles(
+export async function collectTiles(
   json: FeatureCollection<Geometry | null>,
   minZoom: number,
   maxZoom: number,
-  maxTiles: number,
+  maxTiles = Infinity,
 ): Promise<Tile[]> {
   const tiles: Tile[] = [];
   const tileIds = new Set<string>();
@@ -71,7 +72,7 @@ async function collectTiles(
       let tileId = tile.toString();
       while (!tileIds.has(tileId) && tile.zoom >= minZoom) {
         if (tiles.length >= maxTiles) {
-          throw new Error(
+          throw new BadRequestError(
             `The map needs more than ${maxTiles} tiles, use a shorter route or a lower maxZoom`,
           );
         }
