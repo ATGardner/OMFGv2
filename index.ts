@@ -10,9 +10,11 @@ import {
 } from './src/health.ts';
 import JobStore from './src/JobStore.ts';
 import {
+  initSourceMetrics,
   metricsMiddleware,
   startMetricsServer,
   stopMetricsServer,
+  trackTileCache,
 } from './src/metrics.ts';
 import {
   createOutputRouter,
@@ -21,6 +23,7 @@ import {
 } from './src/output.ts';
 import {createPreviewRouter} from './src/preview.ts';
 import {listSources} from './src/tileSources/index.ts';
+import {measureCaches} from './src/tileSources/measureCaches.ts';
 import {parseUpload} from './src/upload.ts';
 import {errorLogger, getLogger, requestLogger} from './src/utils/logging.ts';
 
@@ -62,6 +65,9 @@ function readAmount(name: string, defaultValue: number): number {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// 0 turns off the limit, and the same goes for CACHE_UNUSED_DAYS below
+const cacheMaxBytes = (readAmount('CACHE_MAX_GB', 4) || Infinity) * 1e9;
+
 const downloadManager = new DownloadManager({
   store: openJobStore(),
   ttlMs: (Number(process.env.OUTPUT_TTL_HOURS) || 24) * 60 * 60 * 1000,
@@ -70,9 +76,8 @@ const downloadManager = new DownloadManager({
   maxWaiting: readLimit('MAX_WAITING_JOBS', 0),
   tileFreshMs: readAmount('CACHE_FRESH_DAYS', 7) * DAY_MS,
   cacheLimits: {
-    // 0 turns either of them off.
     unusedMs: (readAmount('CACHE_UNUSED_DAYS', 30) || Infinity) * DAY_MS,
-    maxBytes: (readAmount('CACHE_MAX_GB', 4) || Infinity) * 1e9,
+    maxBytes: cacheMaxBytes,
   },
 });
 
@@ -172,6 +177,11 @@ app.use(createOutputRouter());
 
 app.use(errorLogger);
 app.use(errorHandler);
+
+trackTileCache(measureCaches, cacheMaxBytes);
+for (const {name} of listSources()) {
+  initSourceMetrics(name);
+}
 
 downloadManager.resume();
 

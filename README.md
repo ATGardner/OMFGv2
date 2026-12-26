@@ -148,7 +148,7 @@ If the server stops in the middle of a job, it starts that job again the next ti
 
 - `GET /healthz` answers as long as the server is running.
 - `GET /readyz` fails while the server is shutting down, or if it can't write to `cache/` or `output/`.
-- Prometheus metrics are on a port of their own, at `http://localhost:9091/metrics`.
+- Prometheus metrics are on a port of their own, at `http://localhost:9091/metrics`. They cover jobs, tile downloads by source, the tile cache, free disk space and the API. The Helm chart has a [Grafana dashboard](charts/omfgv2/dashboards/omfgv2.json) for them.
 
 There is no authentication, so don't expose the API to the internet as it is.
 

@@ -6,7 +6,6 @@ import {pipeline} from 'stream/promises';
 import {ZipEntry, createZipArchive} from 'zlib';
 import LatLon from 'geodesy/latlon-ellipsoidal-vincenty.js';
 import type {Feature, FeatureCollection, Geometry, Position} from 'geojson';
-import {observeTileBytes, observeTileDownload} from '../metrics.ts';
 import {userAgent} from '../userAgent.ts';
 import DownloadError from './DownloadError.ts';
 import {getLogger} from './logging.ts';
@@ -191,7 +190,11 @@ export interface DownloadResult {
   etag: string | null;
 }
 
-async function requestTile(
+/*
+ * `label` is what the tile is called in the log. The address stays out of it,
+ * because it can have an API key in it.
+ */
+export async function downloadTile(
   address: string,
   label: string,
   etag?: string,
@@ -226,7 +229,6 @@ async function requestTile(
    * Buffer as a blob, hence the wrap rather than a bare Uint8Array.
    */
   const data = Buffer.from(await response.arrayBuffer());
-  observeTileBytes(data.byteLength);
   return {data, lastCheck, etag: newEtag};
 }
 
@@ -251,21 +253,6 @@ export function getErrorCode(error: unknown): string | number | undefined {
   }
 
   return undefined;
-}
-
-/*
- * `label` is what the tile is called in the log. The address stays out of it,
- * because it can have an API key in it.
- */
-export async function downloadTile(
-  address: string,
-  label: string,
-  etag?: string,
-  signal?: AbortSignal,
-): Promise<DownloadResult> {
-  return await observeTileDownload(() =>
-    requestTile(address, label, etag, signal),
-  );
 }
 
 /*

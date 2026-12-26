@@ -12,7 +12,7 @@ const logger = getLogger('health');
  * volume at /service/cache, so `cache` is the directory that is somebody
  * else's disk and the one worth probing.
  */
-const dataDirs = ['cache', 'output'] as const;
+export const dataDirs = ['cache', 'output'] as const;
 
 let draining = false;
 

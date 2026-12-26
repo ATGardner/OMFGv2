@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, afterEach, before, beforeEach, describe, it} from 'node:test';
+import {registry} from '../src/metrics.ts';
 import Cache from '../src/tileSources/cache.ts';
 import {cleanCache} from '../src/tileSources/cleanCache.ts';
 import TilesManager, {type JobSource} from '../src/tileSources/tilesManager.ts';
@@ -218,6 +219,36 @@ describe('TilesManager', () => {
       await getAll(source, tiles);
       source.close();
       assert.equal(requests.length, expected);
+    }
+  });
+
+  it('counts each tile once, by how much the cache helped', async () => {
+    descriptor = {...descriptor, Name: 'Counted'};
+    try {
+      for (const freshMs of [60_000, 60_000, 0]) {
+        const manager = new TilesManager(freshMs);
+        const [first, second] = [openSource(manager), openSource(manager)];
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.all([
+          getAll(first, getTiles(3)),
+          // The first tile is under way by then
+          getAll(second, getTiles(1)),
+        ]);
+        first.close();
+        second.close();
+      }
+    } finally {
+      descriptor = {...descriptor, Name: 'Test'};
+    }
+
+    const scrape = await registry.metrics();
+    for (const [result, count] of [
+      ['miss', 3],
+      ['stale', 3],
+      ['hit', 6],
+    ]) {
+      const series = `omfg_tile_cache_requests_total{source="Counted",result="${result}"} ${count}\n`;
+      assert.ok(scrape.includes(series), series);
     }
   });
 
