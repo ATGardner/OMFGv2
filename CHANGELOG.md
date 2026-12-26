@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/ATGardner/OMFGv2/compare/v3.0.0...v3.1.0) (2026-12-26)
+
+
+### Features
+
+* add metrics for the tile cache, each source and disk space ([#769](https://github.com/ATGardner/OMFGv2/issues/769)) ([973d869](https://github.com/ATGardner/OMFGv2/commit/973d8695ccdd468bd3c5e454b8355614cb3c0d75))
+
 ## [3.0.0](https://github.com/ATGardner/OMFGv2/compare/v2.3.0...v3.0.0) (2026-12-26)
 
 
