@@ -5,11 +5,22 @@
     <meta name="viewport" content="width=device-width" />
     <title>OMFG</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "leaflet": "./vendor/leaflet/leaflet-src.esm.js",
+          "@tmcw/togeojson": "./vendor/@tmcw/togeojson/togeojson.es.mjs"
+        }
+      }
+    </script>
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <main>
+    <div id="map" role="region" aria-label="Map"></div>
+
+    <main id="panel">
       <h1>Offline map of your trail</h1>
 
       <form id="form">
@@ -25,11 +36,11 @@
             GPX, KML, KMZ, TCX or GeoJSON. Up to 10 files, 25 MB together.
           </span>
         </label>
+        <p class="error" id="trailError" role="status" hidden></p>
 
         <div class="field">
           <label class="label" for="source">Map</label>
           <select id="source" name="sourceName" required></select>
-          <span class="hint" id="attribution"></span>
         </div>
 
         <fieldset class="field">
@@ -55,8 +66,9 @@
             <span id="highest"></span>
           </div>
           <span class="hint">
-            Each higher level shows more detail and has up to four times as many
-            tiles.
+            This map has levels <span id="limits"></span>, and is shown at level
+            <span id="shownZoom"></span>. Each higher level has up to four times
+            as many tiles.
           </span>
         </fieldset>
 
@@ -86,5 +98,28 @@
         </button>
       </section>
     </main>
+
+    <dialog id="confirm" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Create this map?</h2>
+      <dl>
+        <dt>Trail</dt>
+        <dd id="confirmTrail"></dd>
+        <dt>Map</dt>
+        <dd id="confirmSource"></dd>
+        <dt>Zoom levels</dt>
+        <dd id="confirmZooms"></dd>
+        <dt>App</dt>
+        <dd id="confirmApp"></dd>
+        <dt>Tiles</dt>
+        <dd id="confirmTiles"></dd>
+        <dt>Time</dt>
+        <dd id="confirmTime"></dd>
+      </dl>
+      <p class="hint" id="confirmHint"></p>
+      <form method="dialog" class="actions">
+        <button class="secondary" value="">Back</button>
+        <button value="create" autofocus>Create the map</button>
+      </form>
+    </dialog>
   </body>
 </html>

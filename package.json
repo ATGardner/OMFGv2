@@ -44,6 +44,7 @@
     "express-rate-limit": "8.7.6",
     "geodesy": "2.4.0",
     "jpeg-js": "0.4.4",
+    "leaflet": "1.9.4",
     "moment": "2.31.0",
     "osm2geojson-lite": "3.0.0",
     "png-js": "3.2.0",

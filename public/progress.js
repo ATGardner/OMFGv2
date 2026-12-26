@@ -23,6 +23,21 @@ export function describePosition(position) {
 }
 
 /**
+ * @param {number} duration in milliseconds
+ * @returns {string}
+ */
+export function describeDuration(duration) {
+  if (duration < MINUTE) {
+    return 'Less than a minute';
+  }
+
+  const minutes = Math.round(duration / MINUTE);
+  return minutes < 60
+    ? `About ${minutes} min`
+    : `About ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/**
  * @param {number | null} timeLeft the server's estimate in milliseconds
  * @returns {string}
  */
@@ -36,14 +51,5 @@ export function describeTimeLeft(timeLeft) {
     return 'Packing the files.';
   }
 
-  if (timeLeft < MINUTE) {
-    return 'Less than a minute left.';
-  }
-
-  const minutes = Math.round(timeLeft / MINUTE);
-  if (minutes < 60) {
-    return `About ${minutes} min left.`;
-  }
-
-  return `About ${Math.floor(minutes / 60)} h ${minutes % 60} min left.`;
+  return `${describeDuration(timeLeft)} left.`;
 }
