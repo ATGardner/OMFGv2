@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {describe, it} from 'node:test';
 import type {Histogram} from '@prometheus-io/client';
 import express from 'express';
 import {
+  initSourceMetrics,
   metricsMiddleware,
   observeTileDownload,
   registry,
+  trackTileCache,
   trackTileQueue,
 } from '../src/metrics.ts';
 
@@ -105,31 +110,84 @@ describe('metrics', () => {
    * made of.
    */
   it('separates a 304 revalidation from a downloaded tile', async () => {
-    const before = {
-      success: await histogramCount(TILE, {outcome: 'success'}),
-      notModified: await histogramCount(TILE, {outcome: 'not_modified'}),
-    };
-    await observeTileDownload(() =>
+    const source = '304';
+    await observeTileDownload(source, () =>
       Promise.resolve({data: Buffer.from('tile')}),
     );
-    await observeTileDownload(() => Promise.resolve({}));
+    await observeTileDownload(source, () => Promise.resolve({}));
+    assert.equal(await histogramCount(TILE, {source, outcome: 'success'}), 1);
     assert.equal(
-      await histogramCount(TILE, {outcome: 'success'}),
-      before.success + 1,
+      await histogramCount(TILE, {source, outcome: 'not_modified'}),
+      1,
     );
-    assert.equal(
-      await histogramCount(TILE, {outcome: 'not_modified'}),
-      before.notModified + 1,
+    assert.match(
+      await registry.metrics(),
+      /omfg_tile_download_bytes_total\{source="304"} 4/,
     );
   });
 
   it('records a failed download and rethrows it', async () => {
-    const before = await histogramCount(TILE, {outcome: 'error'});
+    const source = 'broken';
     await assert.rejects(
-      observeTileDownload(() => Promise.reject(new Error('boom'))),
+      observeTileDownload(source, () => Promise.reject(new Error('boom'))),
       /boom/,
     );
-    assert.equal(await histogramCount(TILE, {outcome: 'error'}), before + 1);
+    assert.equal(await histogramCount(TILE, {source, outcome: 'error'}), 1);
+  });
+
+  // Moving the map would otherwise look like a tile server that fails
+  it('does not blame the source for a tile that the browser gave up', async () => {
+    const source = 'given up';
+    for (const signal of [AbortSignal.abort(), AbortSignal.timeout(0)]) {
+      // eslint-disable-next-line no-await-in-loop
+      await assert.rejects(
+        observeTileDownload(source, () =>
+          fetch('http://127.0.0.1:9', {signal}).then(() => ({})),
+        ),
+      );
+    }
+
+    assert.equal(await histogramCount(TILE, {source, outcome: 'aborted'}), 1);
+    assert.equal(await histogramCount(TILE, {source, outcome: 'error'}), 1);
+  });
+
+  it('has every series of a source before it is used', async () => {
+    initSourceMetrics('new');
+    const scrape = await registry.metrics();
+    for (const series of [
+      'omfg_tile_download_duration_seconds_count{source="new",outcome="error"}',
+      'omfg_tile_download_bytes_total{source="new"}',
+      'omfg_tile_download_retries_total{source="new"}',
+      'omfg_tile_cache_requests_total{source="new",result="stale"}',
+    ]) {
+      assert.ok(scrape.includes(`${series} 0\n`), series);
+    }
+  });
+
+  it('forgets a cache that is gone', async () => {
+    let caches = [{source: 'A', bytes: 5, tiles: 2}];
+    trackTileCache(() => Promise.resolve(caches), Infinity);
+    const scrape = await registry.metrics();
+    assert.match(scrape, /omfg_tile_cache_size_bytes\{source="A"} 5/);
+    assert.match(scrape, /omfg_tile_cache_tiles\{source="A"} 2/);
+    assert.match(scrape, /omfg_tile_cache_limit_bytes \+Inf/);
+    caches = [];
+    assert.doesNotMatch(await registry.metrics(), /source="A"/);
+  });
+
+  it('reports the free space of the folders that exist', async () => {
+    const cwd = process.cwd();
+    const dir = await mkdtemp(join(tmpdir(), 'omfg-metrics-'));
+    process.chdir(dir);
+    try {
+      await mkdir('cache');
+      const scrape = await registry.metrics();
+      assert.match(scrape, /omfg_disk_free_bytes\{directory="cache"} [1-9]/);
+      assert.doesNotMatch(scrape, /directory="output"/);
+    } finally {
+      process.chdir(cwd);
+      await rm(dir, {recursive: true, force: true});
+    }
   });
 
   /*

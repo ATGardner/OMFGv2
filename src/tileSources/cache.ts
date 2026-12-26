@@ -63,6 +63,8 @@ export default class Cache {
 
   #deleteStatement!: StatementSync;
 
+  #countStatement!: StatementSync;
+
   // An unnamed cache is in memory, which the tests use.
   constructor(path?: string) {
     this.#path = path;
@@ -93,6 +95,11 @@ export default class Cache {
 
     openCaches.set(path, cache);
     return cache;
+  }
+
+  // Whether someone is using the cache in this file of `cache/`
+  static isOpen(fileName: string): boolean {
+    return openCaches.has(resolve('cache', fileName));
   }
 
   init(): void {
@@ -136,6 +143,9 @@ export default class Cache {
     );
     this.#oldestStatement = this.#db.prepare(
       'SELECT min(last_used) AS oldest FROM tiles;',
+    );
+    this.#countStatement = this.#db.prepare(
+      'SELECT count(*) AS count FROM tiles;',
     );
     this.#deleteStatement = this.#db.prepare(
       'DELETE FROM tiles WHERE rowid IN (SELECT rowid FROM tiles WHERE last_used < $before ORDER BY last_used LIMIT $count);',
@@ -207,6 +217,11 @@ export default class Cache {
     const read = (name: string): number =>
       this.#db.prepare(`PRAGMA ${name};`).get()![name] as number;
     return (read('page_count') - read('freelist_count')) * read('page_size');
+  }
+
+  // Reads a whole index, which takes milliseconds for a full cache
+  get count(): number {
+    return this.#countStatement.get()!.count as number;
   }
 
   // When the tile that was not used for the longest time was last used

@@ -1,5 +1,10 @@
 import {setTimeout} from 'timers/promises';
-import {observeTileRetry, trackTileQueue} from '../metrics.ts';
+import {
+  observeCacheRequest,
+  observeTileDownload,
+  observeTileRetry,
+  trackTileQueue,
+} from '../metrics.ts';
 import type {SourceDescriptor, TileSource} from '../types.ts';
 import {downloadTile, getErrorCode} from '../utils/index.ts';
 import {getLogger} from '../utils/logging.ts';
@@ -252,6 +257,8 @@ export default class TilesManager {
     const findTile = (): boolean => {
       const found = source.findFresh(tile) ?? downloads.get(key);
       if (found) {
+        // Also for a download that is under way, which this tile adds nothing to
+        observeCacheRequest(source.Name, 'hit');
         resolve(found);
       }
 
@@ -309,7 +316,9 @@ export default class TilesManager {
       try {
         const start = performance.now();
         // eslint-disable-next-line no-await-in-loop
-        const result = await downloadTile(address, label, etag, signal);
+        const result = await observeTileDownload(name, () =>
+          downloadTile(address, label, etag, signal),
+        );
         this.#observeDownload(name, performance.now() - start);
         return result;
       } catch (error) {
@@ -332,6 +341,7 @@ export default class TilesManager {
         logger.warn(
           `Retrying ${label} in ${timeout}ms, code: ${code}, attempt ${retry + 1}`,
         );
+        observeTileRetry(name);
         // eslint-disable-next-line no-await-in-loop
         await this.#waitForRetry(line, timeout);
       }
@@ -339,7 +349,6 @@ export default class TilesManager {
   }
 
   async #waitForRetry(line: Line, timeout: number): Promise<void> {
-    observeTileRetry();
     this.#release();
     await setTimeout(timeout);
     await new Promise<void>((resolve) => {

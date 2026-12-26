@@ -1,3 +1,4 @@
+import {observeCacheRequest} from '../metrics.ts';
 import type {SourceDescriptor} from '../types.ts';
 import {buildTileUrl, type downloadTile} from '../utils/index.ts';
 import type Tile from '../utils/Tile.ts';
@@ -80,8 +81,11 @@ export default class WMTSSource {
     const cached = this.cache.useTile(tile);
     const fresh = this.#getFresh(cached);
     if (fresh) {
+      observeCacheRequest(this.Name, 'hit');
       return fresh;
     }
+
+    observeCacheRequest(this.Name, cached ? 'stale' : 'miss');
 
     const {data: cachedData, etag} = cached ?? {};
 

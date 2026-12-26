@@ -1,3 +1,4 @@
+import {statfs} from 'node:fs/promises';
 import type {Server} from 'node:http';
 import {
   Counter,
@@ -8,6 +9,7 @@ import {
 } from '@prometheus-io/client';
 import express, {type RequestHandler} from 'express';
 import {NotFoundError} from './errors.ts';
+import {dataDirs} from './health.ts';
 import {getLogger} from './utils/logging.ts';
 
 const logger = getLogger('metrics');
@@ -43,15 +45,16 @@ const httpRequestDuration = new Histogram({
 
 const tileDownloadDuration = new Histogram({
   name: 'omfg_tile_download_duration_seconds',
-  help: 'Duration of outbound tile requests, by outcome',
-  labelNames: ['outcome'],
+  help: 'Duration of outbound tile requests, by source and outcome',
+  labelNames: ['source', 'outcome'],
   buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
   registers: [registry],
 });
 
 const tileDownloadBytes = new Counter({
   name: 'omfg_tile_download_bytes_total',
-  help: 'Bytes of tile data downloaded from tile servers',
+  help: 'Bytes of tile data downloaded from tile servers, by source',
+  labelNames: ['source'],
   registers: [registry],
 });
 
@@ -63,8 +66,100 @@ const tileDownloadBytes = new Counter({
  */
 const tileDownloadRetries = new Counter({
   name: 'omfg_tile_download_retries_total',
-  help: 'Tile downloads retried after a connection error or a 503',
+  help: 'Tile downloads retried after a connection error or a 503, by source',
+  labelNames: ['source'],
   registers: [registry],
+});
+
+/*
+ * A `hit` needed no download, and a `miss` was not in the cache. `stale` is
+ * between the two: the tile was there, but older than CACHE_FRESH_DAYS, so its
+ * source was asked again. Next to the `not_modified` downloads, that says
+ * whether tiles could be used for longer.
+ */
+const tileCacheRequests = new Counter({
+  name: 'omfg_tile_cache_requests_total',
+  help: 'Tiles looked up in the cache, by source and result',
+  labelNames: ['source', 'result'],
+  registers: [registry],
+});
+
+const tileCacheDeleted = new Counter({
+  name: 'omfg_tile_cache_deleted_tiles_total',
+  help: 'Tiles deleted from the cache, by cache and reason',
+  labelNames: ['source', 'reason'],
+  registers: [registry],
+});
+
+export interface CacheUsage {
+  // The name of the source, with `-jpeg` for the converted tiles of one
+  source: string;
+  bytes: number;
+  tiles: number;
+}
+
+let measureTileCache = (): Promise<CacheUsage[]> => Promise.resolve([]);
+
+/*
+ * Both start from nothing on every scrape, so that a cache whose file was
+ * deleted is gone from the metrics too.
+ */
+const tileCacheBytes = new Gauge({
+  name: 'omfg_tile_cache_size_bytes',
+  help: 'Space that the cached tiles take, by cache',
+  labelNames: ['source'],
+  registers: [registry],
+  async collect() {
+    const caches = await measureTileCache();
+    tileCacheBytes.reset();
+    for (const {source, bytes} of caches) {
+      tileCacheBytes.set({source}, bytes);
+    }
+  },
+});
+
+const tileCacheTiles = new Gauge({
+  name: 'omfg_tile_cache_tiles',
+  help: 'Tiles in the cache, by cache',
+  labelNames: ['source'],
+  registers: [registry],
+  async collect() {
+    const caches = await measureTileCache();
+    tileCacheTiles.reset();
+    for (const {source, tiles} of caches) {
+      tileCacheTiles.set({source}, tiles);
+    }
+  },
+});
+
+const tileCacheLimit = new Gauge({
+  name: 'omfg_tile_cache_limit_bytes',
+  help: 'Size limit of all the caches together, +Inf without one',
+  registers: [registry],
+});
+
+/*
+ * Of the whole file system, which other things may use as well. With a volume
+ * that is only a folder on the node, that is the disk of the node.
+ */
+const diskFree = new Gauge({
+  name: 'omfg_disk_free_bytes',
+  help: 'Free space on the file system of a data directory',
+  labelNames: ['directory'],
+  registers: [registry],
+  async collect() {
+    await Promise.all(
+      dataDirs.map(async (directory) => {
+        try {
+          const {bavail, bsize} = await statfs(directory);
+          diskFree.set({directory}, bavail * bsize);
+        } catch {
+          // An old number would hide that the volume is gone
+          diskFree.remove({directory});
+        }
+      }),
+    );
+  },
 });
 
 /*
@@ -204,10 +299,35 @@ export function trackTileQueue(queue: QueueDepth): void {
   tileQueue = queue;
 }
 
-export async function observeTileDownload<T extends {data?: unknown}>(
+export function trackTileCache(
+  measure: () => Promise<CacheUsage[]>,
+  maxBytes: number,
+): void {
+  measureTileCache = measure;
+  tileCacheLimit.set(maxBytes);
+}
+
+/*
+ * Without this, a series starts with its first event, and Prometheus does not
+ * see a counter go up that it has never seen at 0.
+ */
+export function initSourceMetrics(source: string): void {
+  for (const outcome of ['success', 'not_modified', 'error']) {
+    tileDownloadDuration.zero({source, outcome});
+  }
+
+  tileDownloadBytes.inc({source}, 0);
+  tileDownloadRetries.inc({source}, 0);
+  for (const result of ['hit', 'stale', 'miss']) {
+    tileCacheRequests.inc({source, result}, 0);
+  }
+}
+
+export async function observeTileDownload<T extends {data?: Uint8Array}>(
+  source: string,
   run: () => Promise<T>,
 ): Promise<T> {
-  const stop = tileDownloadDuration.startTimer();
+  const stop = tileDownloadDuration.startTimer({source});
   try {
     const result = await run();
     /*
@@ -216,19 +336,36 @@ export async function observeTileDownload<T extends {data?: unknown}>(
      * that a re-run of the same route is almost entirely made of.
      */
     stop({outcome: result.data ? 'success' : 'not_modified'});
+    tileDownloadBytes.inc({source}, result.data?.byteLength ?? 0);
     return result;
   } catch (error) {
-    stop({outcome: 'error'});
+    /*
+     * A browser gives up its tiles whenever the map moves, which says nothing
+     * about the tile server. One that is too slow is a `TimeoutError`.
+     */
+    const isAborted = error instanceof Error && error.name === 'AbortError';
+    stop({outcome: isAborted ? 'aborted' : 'error'});
     throw error;
   }
 }
 
-export function observeTileBytes(byteLength: number): void {
-  tileDownloadBytes.inc(byteLength);
+export function observeTileRetry(source: string): void {
+  tileDownloadRetries.inc({source});
 }
 
-export function observeTileRetry(): void {
-  tileDownloadRetries.inc();
+export function observeCacheRequest(
+  source: string,
+  result: 'hit' | 'stale' | 'miss',
+): void {
+  tileCacheRequests.inc({source, result});
+}
+
+export function observeCacheDeleted(
+  source: string,
+  reason: 'unused' | 'size',
+  count: number,
+): void {
+  tileCacheDeleted.inc({source, reason}, count);
 }
 
 export async function observeOsmApiQuery<T>(

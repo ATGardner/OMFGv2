@@ -1,5 +1,6 @@
 import {readdir} from 'node:fs/promises';
 import {setImmediate} from 'node:timers/promises';
+import {observeCacheDeleted} from '../metrics.ts';
 import {getLogger} from '../utils/logging.ts';
 import Cache, {USED_PRECISION_MS} from './cache.ts';
 
@@ -17,20 +18,26 @@ export interface CacheLimits {
 
 /*
  * Every cache in the folder, so that a source that is no longer in the list is
- * cleaned too.
+ * there too.
  */
+export async function listCaches(): Promise<string[]> {
+  const entries = await readdir('cache', {withFileTypes: true});
+  return (
+    entries
+      .filter((entry) => entry.isFile())
+      .map(({name}) => name)
+      // SQLite's own files, next to a database that is open
+      .filter((name) => !/^\.|-(journal|wal|shm)$/.test(name))
+  );
+}
+
 async function openAll(): Promise<Map<string, Cache>> {
   const caches = new Map<string, Cache>();
-  const entries = await readdir('cache', {withFileTypes: true});
-  for (const entry of entries) {
-    const {name} = entry;
-    // SQLite's own files, next to a database that is open
-    if (entry.isFile() && !/^\.|-(journal|wal|shm)$/.test(name)) {
-      try {
-        caches.set(name, Cache.open(name));
-      } catch (error) {
-        logger.warn(`Could not open the cache "${name}"`, error);
-      }
+  for (const name of await listCaches()) {
+    try {
+      caches.set(name, Cache.open(name));
+    } catch (error) {
+      logger.warn(`Could not open the cache "${name}"`, error);
     }
   }
 
@@ -59,20 +66,26 @@ function getSize(caches: Cache[]): number {
  * Least recently used first, across all the caches, as precisely as the times are
  * kept.
  */
-async function shrink(caches: Cache[], maxBytes: number): Promise<number> {
+async function shrink(
+  opened: Map<string, Cache>,
+  maxBytes: number,
+): Promise<number> {
+  const caches = [...opened.values()];
   let total = 0;
   while (getSize(caches) > maxBytes) {
-    const [oldest, next] = caches
-      .filter((cache) => cache.oldest !== undefined)
-      .sort((a, b) => a.oldest! - b.oldest!);
-    if (!oldest) {
+    const [[name, oldest] = [], [, next] = []] = [...opened]
+      .filter(([, cache]) => cache.oldest !== undefined)
+      .sort(([, a], [, b]) => a.oldest! - b.oldest!);
+    if (!name || !oldest) {
       break;
     }
 
-    total += oldest.deleteOldest(
+    const deleted = oldest.deleteOldest(
       BATCH_SIZE,
       next && next.oldest! + USED_PRECISION_MS,
     );
+    observeCacheDeleted(name, 'size', deleted);
+    total += deleted;
     // eslint-disable-next-line no-await-in-loop
     await setImmediate();
   }
@@ -88,23 +101,25 @@ export async function cleanCache({
   maxBytes,
 }: CacheLimits): Promise<void> {
   const opened = await openAll();
-  const caches = [...opened.values()];
   try {
     const before = Date.now() - unusedMs;
     for (const [name, cache] of opened) {
       // eslint-disable-next-line no-await-in-loop
       const unused = await deleteUnused(cache, before);
+      observeCacheDeleted(name, 'unused', unused);
+      // Counts from 0, so that Prometheus sees the first deletion
+      observeCacheDeleted(name, 'size', 0);
       if (unused > 0) {
         logger.info(`Deleted ${unused} unused tiles of "${name}"`);
       }
     }
 
-    const extra = await shrink(caches, maxBytes);
+    const extra = await shrink(opened, maxBytes);
     if (extra > 0) {
       logger.info(`Deleted ${extra} tiles to keep the cache within its limit`);
     }
   } finally {
-    for (const cache of caches) {
+    for (const cache of opened.values()) {
       // Or the file of a source that was dropped from the list would stay
       cache.close(true);
     }

@@ -13,6 +13,7 @@ import {
   it,
   mock,
 } from 'node:test';
+import {registry} from '../src/metrics.ts';
 import Cache from '../src/tileSources/cache.ts';
 import {cleanCache} from '../src/tileSources/cleanCache.ts';
 import Tile from '../src/utils/Tile.ts';
@@ -114,6 +115,23 @@ describe('cleanCache', () => {
     mock.timers.tick(2 * DAY);
     await cleanCache(limits);
     assert.equal(has('Old', 1), false);
+  });
+
+  it('counts what it deletes, by reason', async () => {
+    add('Unused', 3);
+    mock.timers.tick(2 * DAY);
+    add('Big', 300);
+    await cleanCache({unusedMs: DAY, maxBytes: 0});
+    const scrape = await registry.metrics();
+    for (const [labels, count] of [
+      ['source="Unused",reason="unused"', 3],
+      ['source="Unused",reason="size"', 0],
+      ['source="Big",reason="unused"', 0],
+      ['source="Big",reason="size"', 300],
+    ]) {
+      const series = `omfg_tile_cache_deleted_tiles_total{${labels}} ${count}\n`;
+      assert.ok(scrape.includes(series), series);
+    }
   });
 
   it('leaves other files alone', async () => {
