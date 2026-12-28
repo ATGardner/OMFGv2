@@ -174,9 +174,13 @@ There is no authentication, so don't expose the API to the internet as it is.
 The server cleans `cache/` when it starts, once a day, and after every job:
 
 1. It deletes the tiles that nobody asked for in `CACHE_UNUSED_DAYS`, even if they are up to date.
-2. If all the tiles together still take more than `CACHE_MAX_GB`, it deletes those that were not used for the longest time.
+2. If the tiles of all the sources together still take more than `CACHE_MAX_GB`, it deletes those that were not used for the longest time.
 
-The cache can go over its limit until a job ends, so leave some room on the disk. Tiles from before version 3 count as used on the day that the new version first runs. Their files do not get smaller when tiles are deleted, but the space is used again for new tiles of the same source.
+The cache can go over its limit until a job ends, so leave some room on the disk. After that, the space goes back to the disk.
+
+All the tiles are in one file, `cache/tiles.sqlite`. Only one process can write to it at a time, so don't run the command line in the same folder as the server, or twice at once.
+
+Up to version 3.1, each source had a file of its own. Those tiles are not used any more, and the server deletes the files when it first cleans the cache. If you only use the command line, delete them yourself.
 
 ## Tile sources
 

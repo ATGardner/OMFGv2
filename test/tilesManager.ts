@@ -263,9 +263,9 @@ describe('TilesManager', () => {
     await cleanCache({unusedMs: Infinity, maxBytes: 0});
     assert.deepEqual(await getAll(source, tiles.slice(0, 1)), ['/10/0/0']);
     source.close();
-    const cache = Cache.open('Test');
-    assert.ok(cache.getTile(tiles[0]));
-    assert.equal(cache.getTile(tiles[1]), undefined);
+    const cache = Cache.open();
+    assert.ok(cache.getTile('Test', tiles[0]));
+    assert.equal(cache.getTile('Test', tiles[1]), undefined);
     cache.close();
   });
 

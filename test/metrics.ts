@@ -164,14 +164,14 @@ describe('metrics', () => {
     }
   });
 
-  it('forgets a cache that is gone', async () => {
-    let caches = [{source: 'A', bytes: 5, tiles: 2}];
-    trackTileCache(() => Promise.resolve(caches), Infinity);
+  it('forgets a source that has no tiles left', async () => {
+    let usage = [{source: 'A', bytes: 5, tiles: 2}];
+    trackTileCache(() => usage, Infinity);
     const scrape = await registry.metrics();
     assert.match(scrape, /omfg_tile_cache_size_bytes\{source="A"} 5/);
     assert.match(scrape, /omfg_tile_cache_tiles\{source="A"} 2/);
     assert.match(scrape, /omfg_tile_cache_limit_bytes \+Inf/);
-    caches = [];
+    usage = [];
     assert.doesNotMatch(await registry.metrics(), /source="A"/);
   });
 

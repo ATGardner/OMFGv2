@@ -19,7 +19,7 @@ function isZoom(value: unknown): value is number {
  */
 function findProblem(source: Partial<SourceDescriptor>): string | undefined {
   const {Name, Address, attribution, minZoom, maxZoom} = source;
-  // Also the name of the cache's file
+  // Also part of the address of its tiles
   if (typeof Name !== 'string' || !/^[^./\\\0][^/\\\0]*$/.test(Name)) {
     return 'Name must be a plain name, without slashes or a dot in front';
   }

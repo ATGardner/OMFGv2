@@ -22,15 +22,15 @@ describe('Cache', () => {
     const cache = new Cache();
     const tile = new Tile(1, 2, 3);
     cache.init();
-    cache.addTile(tile, DATA, new Date(), 'etag');
+    cache.addTile('A', tile, DATA, new Date(), 'etag');
   });
   it('gets a tile from the database', () => {
     const cache = new Cache();
     const tile = new Tile(1, 2, 3);
     cache.init();
     const lastCheck = new Date();
-    cache.addTile(tile, DATA, lastCheck, 'etag');
-    assert.deepEqual(cache.getTile(tile), {
+    cache.addTile('A', tile, DATA, lastCheck, 'etag');
+    assert.deepEqual(cache.getTile('A', tile), {
       data: STORED,
       lastCheck,
       etag: 'etag',
@@ -40,10 +40,10 @@ describe('Cache', () => {
     const cache = new Cache();
     const tile = new Tile(1, 2, 3);
     cache.init();
-    cache.addTile(tile, DATA, new Date(), 'etag');
+    cache.addTile('A', tile, DATA, new Date(), 'etag');
     const newLastCheck = new Date('2017-01-01');
-    cache.updateLastCheck(tile, newLastCheck);
-    assert.deepEqual(cache.getTile(tile), {
+    cache.updateLastCheck('A', tile, newLastCheck);
+    assert.deepEqual(cache.getTile('A', tile), {
       data: STORED,
       lastCheck: newLastCheck,
       etag: 'etag',
@@ -53,9 +53,9 @@ describe('Cache', () => {
     const cache = new Cache();
     cache.init();
     const header = 'Sun, 16 Aug 2026 13:32:46 GMT';
-    cache.addTile(new Tile(4, 5, 6), DATA, header, 'etag');
+    cache.addTile('A', new Tile(4, 5, 6), DATA, header, 'etag');
     assert.deepEqual(
-      cache.getTile(new Tile(4, 5, 6))?.lastCheck,
+      cache.getTile('A', new Tile(4, 5, 6))?.lastCheck,
       new Date(header),
     );
   });
@@ -68,9 +68,21 @@ describe('Cache', () => {
     const cache = new Cache();
     cache.init();
     for (let i = 0; i < 10; i += 1) {
-      cache.addTile(new Tile(i, 0, 10), DATA, new Date(), 'etag');
+      cache.addTile('A', new Tile(i, 0, 10), DATA, new Date(), 'etag');
     }
 
-    assert.deepEqual(cache.getTile(new Tile(7, 0, 10))?.data, STORED);
+    assert.deepEqual(cache.getTile('A', new Tile(7, 0, 10))?.data, STORED);
+  });
+  it('keeps the same tile of two sources apart', () => {
+    const cache = new Cache();
+    const tile = new Tile(1, 2, 3);
+    cache.init();
+    cache.addTile('A', tile, DATA, new Date(), 'etag');
+    assert.equal(cache.getTile('B', tile), undefined);
+    cache.addTile('B', tile, Buffer.from([1]), new Date(0), 'other');
+    cache.updateLastCheck('B', tile, new Date(1));
+    assert.deepEqual(cache.getTile('A', tile)?.data, STORED);
+    assert.equal(cache.getTile('B', tile)?.lastCheck.getTime(), 1);
+    assert.notEqual(cache.getTile('A', tile)?.lastCheck.getTime(), 1);
   });
 });

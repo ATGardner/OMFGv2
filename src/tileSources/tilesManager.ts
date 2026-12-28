@@ -97,8 +97,8 @@ interface OpenSource {
 
 /*
  * Gets the tiles of every job from the tile servers. There is one for the whole
- * server, because this is what the jobs share: the cache of each source, which
- * takes a single writer, and the limit on downloads.
+ * server, because this is what the jobs share: the cache, which takes a
+ * single writer, and the limit on downloads.
  */
 export default class TilesManager {
   readonly #open = new Map<string, OpenSource>();

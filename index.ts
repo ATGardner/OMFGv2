@@ -23,7 +23,7 @@ import {
 } from './src/output.ts';
 import {createPreviewRouter} from './src/preview.ts';
 import {listSources} from './src/tileSources/index.ts';
-import {measureCaches} from './src/tileSources/measureCaches.ts';
+import {measureCache} from './src/tileSources/measureCache.ts';
 import {parseUpload} from './src/upload.ts';
 import {errorLogger, getLogger, requestLogger} from './src/utils/logging.ts';
 
@@ -178,7 +178,7 @@ app.use(createOutputRouter());
 app.use(errorLogger);
 app.use(errorHandler);
 
-trackTileCache(measureCaches, cacheMaxBytes);
+trackTileCache(measureCache, cacheMaxBytes);
 for (const {name} of listSources()) {
   initSourceMetrics(name);
 }

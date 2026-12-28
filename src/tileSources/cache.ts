@@ -1,12 +1,15 @@
-import {rmSync} from 'fs';
 import {DatabaseSync, type StatementSync} from 'node:sqlite';
-import {resolve} from 'path';
+import type {CacheUsage} from '../metrics.ts';
 import {ensurePath} from '../utils/index.ts';
 import {getLogger} from '../utils/logging.ts';
 import type Tile from '../utils/Tile.ts';
 import WriteBatch from '../utils/WriteBatch.ts';
 
 const logger = getLogger('cache');
+
+export const CACHE_FOLDER = 'cache';
+export const CACHE_FILE = 'tiles.sqlite';
+const CACHE_PATH = `${CACHE_FOLDER}/${CACHE_FILE}`;
 
 /*
  * How far behind `last_used` may be. Without it, every tile that is read from
@@ -22,30 +25,33 @@ export interface CachedTile {
 
 /*
  * The column holds the response's `Date` header verbatim in the normal path,
- * and epoch milliseconds when a Date is handed in — which is exactly what the
- * `sqlite3` package wrote for a Date binding, so caches written before the
- * move to node:sqlite still read back through `new Date`. The conversion lives
- * here because node:sqlite refuses a Date outright, and this is the one column
- * that takes one.
+ * and epoch milliseconds when a Date is handed in. The conversion lives here
+ * because node:sqlite refuses a Date outright, and this is the one column that
+ * takes one.
  */
 function toStoredDate(lastCheck: Date | string | null): string | number | null {
   return lastCheck instanceof Date ? lastCheck.getTime() : lastCheck;
 }
 
 /*
- * By path. SQLite takes one writer at a time, so everything in this process
- * that needs the same file has to share its connection.
+ * SQLite takes one writer at a time, so everything in this process shares one
+ * connection.
  */
-const openCaches = new Map<string, Cache>();
+let shared: Cache | undefined = undefined;
 
+/*
+ * The tiles of all the sources, in one file. A `source` here is the name of one,
+ * with `-jpeg` for its converted tiles.
+ */
 export default class Cache {
   readonly #db: DatabaseSync;
 
   readonly #batch: WriteBatch;
 
-  readonly #path?: string;
-
   #users = 1;
+
+  // Until the next write, because one scrape asks for it twice
+  #usage?: CacheUsage[];
 
   /*
    * Prepared in `init()` rather than the constructor, because the tables have
@@ -59,33 +65,28 @@ export default class Cache {
 
   #updateLastUsedStatement!: StatementSync;
 
-  #oldestStatement!: StatementSync;
-
   #deleteStatement!: StatementSync;
 
-  #countStatement!: StatementSync;
+  #usageStatement!: StatementSync;
 
-  // An unnamed cache is in memory, which the tests use.
-  constructor(path?: string) {
-    this.#path = path;
-    this.#db = new DatabaseSync(path ?? ':memory:');
+  // In memory without a path, which the tests use.
+  constructor(path = ':memory:') {
+    this.#db = new DatabaseSync(path);
     this.#batch = new WriteBatch(this.#db);
   }
 
   /*
-   * The cache in this file of `cache/`, which stays open until everyone who
-   * opened it has closed it.
+   * The cache of this process, which stays open until everyone who opened it
+   * has closed it.
    */
-  static open(fileName: string): Cache {
-    const path = resolve('cache', fileName);
-    const shared = openCaches.get(path);
+  static open(): Cache {
     if (shared) {
       shared.#users += 1;
       return shared;
     }
 
-    ensurePath(path);
-    const cache = new Cache(path);
+    ensurePath(CACHE_PATH);
+    const cache = new Cache(CACHE_PATH);
     try {
       cache.init();
     } catch (error) {
@@ -93,78 +94,68 @@ export default class Cache {
       throw error;
     }
 
-    openCaches.set(path, cache);
+    shared = cache;
     return cache;
   }
 
-  // Whether someone is using the cache in this file of `cache/`
-  static isOpen(fileName: string): boolean {
-    return openCaches.has(resolve('cache', fileName));
+  // Whether someone is using the cache
+  static get isOpen(): boolean {
+    return shared !== undefined;
   }
 
   init(): void {
-    const columns = this.#db.prepare('PRAGMA table_info(tiles);').all();
-    if (columns.length === 0) {
+    if (this.#db.prepare('PRAGMA table_info(tiles);').all().length === 0) {
       /*
        * Lets `deleteOldest` give space back to the disk. It only works on a
-       * database without tables. An older one keeps the size of its file, and
-       * reuses the space for new tiles.
+       * database without tables.
        */
       this.#db.exec('PRAGMA auto_vacuum = INCREMENTAL;');
       this.#db.exec(
-        'CREATE TABLE tiles (x integer, y integer, z integer, data blob, last_check DATETIME, etag text, PRIMARY KEY (x, y, z));',
+        'CREATE TABLE tiles (source text NOT NULL, x integer NOT NULL, y integer NOT NULL, z integer NOT NULL, data blob, size integer NOT NULL, last_check DATETIME, etag text, last_used integer NOT NULL, PRIMARY KEY (source, z, x, y));',
       );
     }
 
-    if (!columns.some(({name}) => name === 'last_used')) {
-      /*
-       * Nobody knows when the tiles of an older cache were last used, so they
-       * all count as used now. As a default, that takes no rewriting of the
-       * tiles, and an older version of the app can still add its own.
-       */
-      this.#db.exec(
-        `ALTER TABLE tiles ADD COLUMN last_used integer NOT NULL DEFAULT ${Date.now()};`,
-      );
-    }
-
-    this.#db.exec('CREATE INDEX IF NOT EXISTS IND on tiles (x, y, z);');
     this.#db.exec('CREATE INDEX IF NOT EXISTS LAST_USED on tiles (last_used);');
+    // Holds all that `usage` needs, so that it does not read the tiles
+    this.#db.exec(
+      'CREATE INDEX IF NOT EXISTS SOURCE_SIZE on tiles (source, size);',
+    );
     this.#insertStatement = this.#db.prepare(
-      'INSERT or REPLACE INTO tiles (x, y, z, data, last_check, etag, last_used) VALUES ($x, $y, $z, $data, $last_check, $etag, $last_used);',
+      'INSERT or REPLACE INTO tiles (source, x, y, z, data, size, last_check, etag, last_used) VALUES ($source, $x, $y, $z, $data, $size, $last_check, $etag, $last_used);',
     );
     this.#updateLastCheckStatement = this.#db.prepare(
-      'UPDATE tiles SET last_check = $last_check where x = $x AND y = $y AND z = $z;',
+      'UPDATE tiles SET last_check = $last_check WHERE source = $source AND x = $x AND y = $y AND z = $z;',
     );
     this.#selectStatement = this.#db.prepare(
-      'SELECT data, last_check, etag, last_used FROM tiles WHERE x = $x AND y = $y AND z = $z;',
+      'SELECT data, last_check, etag, last_used FROM tiles WHERE source = $source AND x = $x AND y = $y AND z = $z;',
     );
     this.#updateLastUsedStatement = this.#db.prepare(
-      'UPDATE tiles SET last_used = $last_used WHERE x = $x AND y = $y AND z = $z;',
+      'UPDATE tiles SET last_used = $last_used WHERE source = $source AND x = $x AND y = $y AND z = $z;',
     );
-    this.#oldestStatement = this.#db.prepare(
-      'SELECT min(last_used) AS oldest FROM tiles;',
-    );
-    this.#countStatement = this.#db.prepare(
-      'SELECT count(*) AS count FROM tiles;',
+    this.#usageStatement = this.#db.prepare(
+      'SELECT source, count(*) AS tiles, sum(size) AS bytes FROM tiles GROUP BY source;',
     );
     this.#deleteStatement = this.#db.prepare(
-      'DELETE FROM tiles WHERE rowid IN (SELECT rowid FROM tiles WHERE last_used < $before ORDER BY last_used LIMIT $count);',
+      'DELETE FROM tiles WHERE rowid IN (SELECT rowid FROM tiles WHERE last_used < $before ORDER BY last_used LIMIT $count) RETURNING source;',
     );
   }
 
   addTile(
+    source: string,
     tile: Tile,
     data: Uint8Array | undefined,
     lastCheck: Date | string | null,
     etag?: string | null,
   ): void {
-    this.#batch.write(() => {
+    this.#write(() => {
       this.#insertStatement.run({
+        $source: source,
         $x: tile.x,
         $y: tile.y,
         $z: tile.zoom,
         // `?? null` throughout: null binds, undefined is rejected
         $data: data ?? null,
+        $size: data?.length ?? 0,
         $last_check: toStoredDate(lastCheck),
         $etag: etag ?? null,
         $last_used: Date.now(),
@@ -172,10 +163,15 @@ export default class Cache {
     });
   }
 
-  updateLastCheck(tile: Tile, lastCheck: Date | string | null): void {
-    this.#batch.write(() => {
+  updateLastCheck(
+    source: string,
+    tile: Tile,
+    lastCheck: Date | string | null,
+  ): void {
+    this.#write(() => {
       this.#updateLastCheckStatement.run({
         $last_check: toStoredDate(lastCheck),
+        $source: source,
         $x: tile.x,
         $y: tile.y,
         $z: tile.zoom,
@@ -184,18 +180,19 @@ export default class Cache {
   }
 
   // Without counting as a use of the tile, unlike `useTile`
-  getTile(tile: Tile): CachedTile | undefined {
-    return this.#find(tile)?.cached;
+  getTile(source: string, tile: Tile): CachedTile | undefined {
+    return this.#find(source, tile)?.cached;
   }
 
-  useTile(tile: Tile): CachedTile | undefined {
-    const {cached, lastUsed} = this.#find(tile) ?? {};
+  useTile(source: string, tile: Tile): CachedTile | undefined {
+    const {cached, lastUsed} = this.#find(source, tile) ?? {};
     const now = Date.now();
     if (lastUsed !== undefined && now - lastUsed > USED_PRECISION_MS) {
       try {
-        this.#batch.write(() => {
+        this.#write(() => {
           this.#updateLastUsedStatement.run({
             $last_used: now,
+            $source: source,
             $x: tile.x,
             $y: tile.y,
             $z: tile.zoom,
@@ -211,7 +208,7 @@ export default class Cache {
   }
 
   /*
-   * How much space the tiles take. The file can be larger, see `init`.
+   * How much space the tiles take, including what SQLite adds to them.
    */
   get size(): number {
     const read = (name: string): number =>
@@ -219,45 +216,62 @@ export default class Cache {
     return (read('page_count') - read('freelist_count')) * read('page_size');
   }
 
-  // Reads a whole index, which takes milliseconds for a full cache
-  get count(): number {
-    return this.#countStatement.get()!.count as number;
+  /*
+   * What each source has in the cache. `size` is divided between them by the
+   * size of their images, so that together they add up to it.
+   */
+  get usage(): CacheUsage[] {
+    this.#usage ??= this.#measure();
+    return this.#usage;
   }
 
-  // When the tile that was not used for the longest time was last used
-  get oldest(): number | undefined {
-    return (this.#oldestStatement.get()!.oldest as number | null) ?? undefined;
+  #measure(): CacheUsage[] {
+    const rows = this.#usageStatement.all() as unknown as CacheUsage[];
+    const images = rows.reduce((sum, {bytes}) => sum + bytes, 0);
+    const scale = images > 0 ? this.size / images : 0;
+    return rows.map(({source, bytes, tiles}) => ({
+      source,
+      bytes: Math.round(bytes * scale),
+      tiles,
+    }));
   }
 
   /*
    * Deletes up to `count` of the tiles that were last used before a time, the
-   * oldest first, and returns how many there were.
+   * oldest first, and returns how many there were of each source.
    */
-  deleteOldest(count: number, before = Infinity): number {
-    let deleted = 0;
-    this.#batch.write(() => {
-      deleted = Number(
-        this.#deleteStatement.run({
-          $before: before,
-          $count: count,
-        }).changes,
-      );
+  deleteOldest(count: number, before = Infinity): Map<string, number> {
+    const deleted = new Map<string, number>();
+    this.#write(() => {
+      const rows = this.#deleteStatement.all({$before: before, $count: count});
+      for (const {source} of rows as {source: string}[]) {
+        deleted.set(source, (deleted.get(source) ?? 0) + 1);
+      }
     });
     this.#batch.flush();
-    if (deleted > 0) {
+    if (deleted.size > 0) {
       this.#db.exec('PRAGMA incremental_vacuum;');
     }
 
     return deleted;
   }
 
-  #find(tile: Tile): {cached: CachedTile; lastUsed: number} | undefined {
+  #write(statement: () => void): void {
+    this.#usage = undefined;
+    this.#batch.write(statement);
+  }
+
+  #find(
+    source: string,
+    tile: Tile,
+  ): {cached: CachedTile; lastUsed: number} | undefined {
     /*
      * Reads run on the same connection as the open batch, so they see its
      * uncommitted writes — a tile stored earlier in this job is found even
      * though its transaction has not been committed yet.
      */
     const row = this.#selectStatement.get({
+      $source: source,
       $x: tile.x,
       $y: tile.y,
       $z: tile.zoom,
@@ -276,22 +290,18 @@ export default class Cache {
     };
   }
 
-  // `removeEmpty` also deletes the file, if there is nothing left in it.
-  close(removeEmpty = false): void {
+  close(): void {
+    // Also when others go on, so that a finished job has its tiles on the disk
+    this.#batch.flush();
     this.#users -= 1;
     if (this.#users > 0) {
       return;
     }
 
-    if (this.#path) {
-      openCaches.delete(this.#path);
+    if (shared === this) {
+      shared = undefined;
     }
 
-    this.#batch.flush();
-    const isEmpty = removeEmpty && this.oldest === undefined;
     this.#db.close();
-    if (this.#path && isEmpty) {
-      rmSync(this.#path, {force: true});
-    }
   }
 }
