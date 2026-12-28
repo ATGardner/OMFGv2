@@ -207,7 +207,7 @@ tests:
           path: spec.template.spec.containers[0].volumeMounts
 
   # The paths are a contract with the app, which builds both relative to the
-  # image's WORKDIR: `cache/<source>` for tiles and `output/` for the packaged
+  # image's WORKDIR: `cache/tiles.sqlite` for tiles and `output/` for the packaged
   # zip that GET /output/:id/:file then serves.
   - it: mounts the cache claim it provisions
     set:

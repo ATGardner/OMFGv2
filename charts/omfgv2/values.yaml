@@ -114,7 +114,7 @@ tileCache:
 # Changing the list restarts the pod, and jobs that were running start again.
 # A list with a mistake in it stops the app from starting, and its log says why.
 #
-# The tile cache is named after the source, so give a source a new Name when
+# The tile cache goes by the name of the source, so give a source a new Name when
 # its Address changes to a different map.
 sources: []
 #  - Name: OpenTopoMap
@@ -214,8 +214,8 @@ metrics:
 #                  one mounts a volume nothing ever writes to and leaves that
 #                  directory silently ephemeral.
 persistence:
-  # The tile cache. Every tile the app downloads is written to a per-source
-  # SQLite database under `cache/`, and re-used for as long as `tileCache`
+  # The tile cache. Every tile the app downloads is written to one
+  # SQLite database in `cache/`, and re-used for as long as `tileCache`
   # above says — so without a volume here, replacing the pod throws away the
   # work and re-downloads every tile from the upstream tile server on the next
   # job.

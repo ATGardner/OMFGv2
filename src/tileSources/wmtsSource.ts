@@ -11,7 +11,7 @@ export type Download = (
 ) => ReturnType<typeof downloadTile>;
 
 /*
- * One tile server and its cache. Shared by all the jobs that use it, which
+ * One tile server and its tiles in the cache. Shared by all the jobs that use it, which
  * reach it through `TilesManager`.
  */
 export default class WMTSSource {
@@ -35,24 +35,24 @@ export default class WMTSSource {
     this.Address = sourceDescriptor.Address;
     this.quality = sourceDescriptor.quality;
     this.#freshMs = freshMs;
-    this.cache = Cache.open(this.Name);
+    this.cache = Cache.open();
   }
 
-  // The cache of the tiles as the jobs get them
-  protected get finalCache(): Cache {
-    return this.cache;
+  // Where the cache has the tiles as the jobs get them
+  protected get finalName(): string {
+    return this.Name;
   }
 
   /*
    * The tile from the cache, unless it is time to ask the source again.
    */
   findFresh(tile: Tile): Uint8Array | undefined {
-    return this.#getFresh(this.finalCache.useTile(tile));
+    return this.#getFresh(this.cache.useTile(this.finalName, tile));
   }
 
   // Only looks, which does not count as a use of the tile
   hasFresh(tile: Tile): boolean {
-    return Boolean(this.#getFresh(this.finalCache.getTile(tile)));
+    return Boolean(this.#getFresh(this.cache.getTile(this.finalName, tile)));
   }
 
   #getFresh(cached?: CachedTile): Uint8Array | undefined {
@@ -68,9 +68,9 @@ export default class WMTSSource {
     etag: string | null,
   ): void {
     if (data) {
-      this.cache.addTile(tile, data, lastCheck, etag);
+      this.cache.addTile(this.Name, tile, data, lastCheck, etag);
     } else {
-      this.cache.updateLastCheck(tile, lastCheck);
+      this.cache.updateLastCheck(this.Name, tile, lastCheck);
     }
   }
 
@@ -78,7 +78,7 @@ export default class WMTSSource {
     tile: Tile,
     download: Download,
   ): Promise<Uint8Array | undefined> {
-    const cached = this.cache.useTile(tile);
+    const cached = this.cache.useTile(this.Name, tile);
     const fresh = this.#getFresh(cached);
     if (fresh) {
       observeCacheRequest(this.Name, 'hit');

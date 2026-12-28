@@ -1007,7 +1007,7 @@
       "id": 51,
       "type": "stat",
       "title": "Cache size",
-      "description": "All the caches together. The files on the disk can be larger, because a cache from before version 3 does not shrink.",
+      "description": "The tiles of all the sources together.",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "gridPos": {"h": 4, "w": 4, "x": 4, "y": 39},
       "fieldConfig": {

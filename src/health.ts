@@ -6,8 +6,8 @@ import {getLogger} from './utils/logging.ts';
 const logger = getLogger('health');
 
 /*
- * Relative, because that is how the app builds every path it writes: caches
- * land in `cache/<source>` and packaged output in `output/`, both resolved
+ * Relative, because that is how the app builds every path it writes: tiles
+ * land in `cache/tiles.sqlite` and packaged output in `output/`, both resolved
  * against the process's cwd — /service in the image. The chart mounts its
  * volume at /service/cache, so `cache` is the directory that is somebody
  * else's disk and the one worth probing.

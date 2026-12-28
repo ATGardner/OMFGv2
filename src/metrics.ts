@@ -86,7 +86,7 @@ const tileCacheRequests = new Counter({
 
 const tileCacheDeleted = new Counter({
   name: 'omfg_tile_cache_deleted_tiles_total',
-  help: 'Tiles deleted from the cache, by cache and reason',
+  help: 'Tiles deleted from the cache, by source and reason',
   labelNames: ['source', 'reason'],
   registers: [registry],
 });
@@ -98,21 +98,21 @@ export interface CacheUsage {
   tiles: number;
 }
 
-let measureTileCache = (): Promise<CacheUsage[]> => Promise.resolve([]);
+let measureTileCache = (): CacheUsage[] => [];
 
 /*
- * Both start from nothing on every scrape, so that a cache whose file was
- * deleted is gone from the metrics too.
+ * Both start from nothing on every scrape, so that a source without any
+ * tiles left is gone from the metrics too.
  */
 const tileCacheBytes = new Gauge({
   name: 'omfg_tile_cache_size_bytes',
-  help: 'Space that the cached tiles take, by cache',
+  help: 'Space that the cached tiles take, by source',
   labelNames: ['source'],
   registers: [registry],
-  async collect() {
-    const caches = await measureTileCache();
+  collect() {
+    const usage = measureTileCache();
     tileCacheBytes.reset();
-    for (const {source, bytes} of caches) {
+    for (const {source, bytes} of usage) {
       tileCacheBytes.set({source}, bytes);
     }
   },
@@ -120,13 +120,13 @@ const tileCacheBytes = new Gauge({
 
 const tileCacheTiles = new Gauge({
   name: 'omfg_tile_cache_tiles',
-  help: 'Tiles in the cache, by cache',
+  help: 'Tiles in the cache, by source',
   labelNames: ['source'],
   registers: [registry],
-  async collect() {
-    const caches = await measureTileCache();
+  collect() {
+    const usage = measureTileCache();
     tileCacheTiles.reset();
-    for (const {source, tiles} of caches) {
+    for (const {source, tiles} of usage) {
       tileCacheTiles.set({source}, tiles);
     }
   },
@@ -134,7 +134,7 @@ const tileCacheTiles = new Gauge({
 
 const tileCacheLimit = new Gauge({
   name: 'omfg_tile_cache_limit_bytes',
-  help: 'Size limit of all the caches together, +Inf without one',
+  help: 'Size limit of the tile cache, +Inf without one',
   registers: [registry],
 });
 
@@ -300,7 +300,7 @@ export function trackTileQueue(queue: QueueDepth): void {
 }
 
 export function trackTileCache(
-  measure: () => Promise<CacheUsage[]>,
+  measure: () => CacheUsage[],
   maxBytes: number,
 ): void {
   measureTileCache = measure;

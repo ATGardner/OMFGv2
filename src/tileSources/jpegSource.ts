@@ -1,19 +1,10 @@
-import type {SourceDescriptor} from '../types.ts';
 import type Tile from '../utils/Tile.ts';
-import Cache from './cache.ts';
 import pngToJpeg from './pngToJpeg.ts';
 import WMTSSource, {type Download} from './wmtsSource.ts';
 
 export default class JPEGSource extends WMTSSource {
-  readonly #jpegCache: Cache;
-
-  constructor(sourceDescriptor: SourceDescriptor, freshMs?: number) {
-    super(sourceDescriptor, freshMs);
-    this.#jpegCache = Cache.open(`${this.Name}-jpeg`);
-  }
-
-  protected override get finalCache(): Cache {
-    return this.#jpegCache;
+  protected override get finalName(): string {
+    return `${this.Name}-jpeg`;
   }
 
   updateJpegCache(
@@ -22,9 +13,9 @@ export default class JPEGSource extends WMTSSource {
     lastCheck: string,
   ): void {
     if (data) {
-      this.#jpegCache.addTile(tile, data, lastCheck);
+      this.cache.addTile(this.finalName, tile, data, lastCheck);
     } else {
-      this.#jpegCache.updateLastCheck(tile, lastCheck);
+      this.cache.updateLastCheck(this.finalName, tile, lastCheck);
     }
   }
 
@@ -39,11 +30,6 @@ export default class JPEGSource extends WMTSSource {
       return jpegData;
     }
 
-    return this.#jpegCache.getTile(tile)?.data;
-  }
-
-  override close(): void {
-    super.close();
-    this.#jpegCache.close();
+    return this.cache.getTile(this.finalName, tile)?.data;
   }
 }
