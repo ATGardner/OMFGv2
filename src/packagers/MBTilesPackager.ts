@@ -5,6 +5,17 @@ import {getImageFormat} from '../utils/imageFormat.ts';
 import type Tile from '../utils/Tile.ts';
 import DatabasePackager from './DatabasePackager.ts';
 
+// The edge of a column, from its number at a level
+function column2lon(column: number, zoom: number): number {
+  return (column / 2 ** zoom) * 360 - 180;
+}
+
+// The lower edge of a row. The rows of this format are counted from the south
+function row2lat(row: number, zoom: number): number {
+  const y = Math.PI * ((2 * row) / 2 ** zoom - 1);
+  return (Math.atan(Math.sinh(y)) * 180) / Math.PI;
+}
+
 export default class MBTilesPackager extends DatabasePackager {
   #metadataStatement!: StatementSync;
 
@@ -101,11 +112,75 @@ export default class MBTilesPackager extends DatabasePackager {
     }
   }
 
+  /*
+   * Where the map is and which levels it has. Without these, an app has to work
+   * that out itself, or opens the map somewhere else. Read from the tiles, as
+   * some of them may be missing or come from an earlier run.
+   */
+  #setExtent(): void {
+    const zooms = this.db
+      .prepare(
+        'SELECT MIN(zoom_level) AS min, MAX(zoom_level) AS max FROM tiles;',
+      )
+      .get();
+    // Null when there are no tiles
+    if (typeof zooms?.min !== 'number' || typeof zooms.max !== 'number') {
+      return;
+    }
+
+    const {min, max} = zooms;
+    this.setMetadata('minzoom', String(min));
+    this.setMetadata('maxzoom', String(max));
+
+    // The highest level has the smallest area, which all the others cover too
+    const {left, right, bottom, top} = this.db
+      .prepare(
+        `SELECT MIN(tile_column) AS left, MAX(tile_column) + 1 AS right,
+                MIN(tile_row) AS bottom, MAX(tile_row) + 1 AS top
+         FROM tiles WHERE zoom_level = ?;`,
+      )
+      .get(max) as Record<string, number>;
+    this.setMetadata(
+      'bounds',
+      [
+        column2lon(left, max),
+        row2lat(bottom, max),
+        column2lon(right, max),
+        row2lat(top, max),
+      ]
+        .map((degrees) => degrees.toFixed(6))
+        .join(','),
+    );
+
+    /*
+     * The middle of the tile nearest to the middle of the area. The middle
+     * itself can be a place without tiles, when the route goes around it.
+     */
+    const {column, row} = this.db
+      .prepare(
+        `SELECT tile_column + 0.5 AS column, tile_row + 0.5 AS row
+         FROM tiles WHERE zoom_level = $zoom
+         ORDER BY (tile_column + 0.5 - $x) * (tile_column + 0.5 - $x)
+                + (tile_row + 0.5 - $y) * (tile_row + 0.5 - $y)
+         LIMIT 1;`,
+      )
+      .get({
+        $zoom: max,
+        $x: (left + right) / 2,
+        $y: (bottom + top) / 2,
+      }) as Record<string, number>;
+    this.setMetadata(
+      'center',
+      `${column2lon(column, max).toFixed(6)},${row2lat(row, max).toFixed(6)},${min}`,
+    );
+  }
+
   override close(
     routeAttribution?: string,
     tileAttribution?: string,
   ): Promise<string> {
     this.#setFormat();
+    this.#setExtent();
     return this.closeDatabase('Orux', routeAttribution, tileAttribution);
   }
 }
