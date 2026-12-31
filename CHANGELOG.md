@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.2.0](https://github.com/ATGardner/OMFGv2/compare/v3.1.0...v3.2.0) (2026-12-30)
+
+
+### Features
+
+* keep the tiles of all sources in one cache file ([#773](https://github.com/ATGardner/OMFGv2/issues/773)) ([523f90f](https://github.com/ATGardner/OMFGv2/commit/523f90f3cf6dca9040d3112dfa1b6c7644935d79))
+
+
+### Bug Fixes
+
+* write the area and zoom levels of the map to MBTiles files ([#774](https://github.com/ATGardner/OMFGv2/issues/774)) ([416ccf6](https://github.com/ATGardner/OMFGv2/commit/416ccf6044666553c824330cbaecba1adbccd988))
+
 ## [3.1.0](https://github.com/ATGardner/OMFGv2/compare/v3.0.0...v3.1.0) (2026-12-26)
 
 
